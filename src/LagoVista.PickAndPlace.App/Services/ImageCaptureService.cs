@@ -124,6 +124,35 @@ namespace LagoVista.PickAndPlace.App.Services
 
         private object _captureLocker = new object();
         private TaskCompletionSource<byte[]> _pendingBarcodeFrame;
+        private TaskCompletionSource<byte[]> _pendingRectangleTuningFrame;
+
+        public ComponentRectangleExpectation RectangleTuningExpectation => System.Threading.Volatile.Read(ref _componentRectangleExpectation);
+
+        // Capture one raw frame before overlays. No motion, illumination or profile writes.
+        public async Task<InvokeResult<byte[]>> CaptureRectangleTuningFrameAsync()
+        {
+            if (!IsCapturing || Machine?.Busy != false)
+                return InvokeResult<byte[]>.FromError("Start the camera and wait for the machine to be idle.");
+            var request = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_captureLocker)
+            {
+                if (_pendingRectangleTuningFrame != null)
+                    return InvokeResult<byte[]>.FromError("A tuning frame is already pending.");
+                _pendingRectangleTuningFrame = request;
+            }
+            try
+            {
+                if (await Task.WhenAny(request.Task, Task.Delay(2500)) != request.Task)
+                    return InvokeResult<byte[]>.FromError("Timed out capturing a tuning frame.");
+                var bytes = await request.Task;
+                return bytes == null ? InvokeResult<byte[]>.FromError("Capture stopped or machine moved.") : InvokeResult<byte[]>.Create(bytes);
+            }
+            finally
+            {
+                lock (_captureLocker)
+                    if (ReferenceEquals(_pendingRectangleTuningFrame, request)) _pendingRectangleTuningFrame = null;
+            }
+        }
 
         IShapeDetectorService<Image<Bgr, byte>> _shapeDetectorService;
         CameraTypes _cameraType;
@@ -1236,6 +1265,8 @@ namespace LagoVista.PickAndPlace.App.Services
                 {
                     _pendingBarcodeFrame?.TrySetResult(null);
                     _pendingBarcodeFrame = null;
+                    _pendingRectangleTuningFrame?.TrySetResult(null);
+                    _pendingRectangleTuningFrame = null;
                     if (_capture != null)
                     {
                         _capture.Stop();
@@ -1386,7 +1417,29 @@ namespace LagoVista.PickAndPlace.App.Services
                                         CaptureFrameSize = resized.Size;
                                         if (_captureDiagnosticsDirty || sourceSizeChanged)
                                             UpdateCaptureDiagnostics();
-                                        _lastFrameUtc = DateTimeOffset.UtcNow;                                        
+                                        _lastFrameUtc = DateTimeOffset.UtcNow;
+                                        TaskCompletionSource<byte[]> tuning;
+                                        lock (_captureLocker)
+                                        {
+                                            tuning = _pendingRectangleTuningFrame;
+                                            _pendingRectangleTuningFrame = null;
+                                        }
+                                        if (tuning != null)
+                                        {
+                                            try
+                                            {
+                                                if (Machine?.Busy != false) tuning.TrySetResult(null);
+                                                else
+                                                {
+                                                    using (var buffer = new Emgu.CV.Util.VectorOfByte())
+                                                    {
+                                                        CvInvoke.Imencode(".png", resized, buffer);
+                                                        tuning.TrySetResult(buffer.ToArray());
+                                                    }
+                                                }
+                                            }
+                                            catch (Exception ex) { tuning.TrySetException(ex); }
+                                        }
                                         if (Profile.PerformShapeDetection || Profile.Key == VisionProfile.VisionProfile_FeederBarcode ||
                                             Profile.Key == VisionProfile.VisionProfile_FeederLandmark)
                                         {

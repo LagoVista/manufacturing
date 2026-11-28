@@ -1,0 +1,39 @@
+<Window x:Class="LagoVista.PickAndPlace.App.Views.RectangleTuningWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Rectangle vision tuning"
+ Width="1120" Height="760" MinWidth="900" MinHeight="620" Background="#19232E" Foreground="#E2EDF8">
+ <DockPanel Margin="16">
+  <StackPanel DockPanel.Dock="Top">
+   <TextBlock Text="Rectangle vision tuning" FontSize="24" FontWeight="SemiBold"/>
+   <TextBlock Text="One frozen camera frame. Shared production detector. No motion, light, exposure or profile changes." Foreground="#A9C2D8" TextWrapping="Wrap" Margin="0,4,0,12"/>
+   <WrapPanel Margin="0,0,0,8">
+    <Button x:Name="CaptureButton" Content="Capture frame" Click="Capture_Click" Padding="12,6" Margin="0,0,12,0"/>
+    <Button x:Name="SaveButton" Content="Save raw PNG" Click="Save_Click" Padding="12,6" Margin="0,0,12,0" IsEnabled="False"/>
+    <TextBlock Text="Expected length (mm)" VerticalAlignment="Center"/>
+    <TextBox x:Name="LengthBox" Width="65" Margin="6,0,12,0" Foreground="#111" Background="White"/>
+    <TextBlock Text="Width (mm)" VerticalAlignment="Center"/>
+    <TextBox x:Name="WidthBox" Width="65" Margin="6,0,12,0" Foreground="#111" Background="White"/>
+    <CheckBox x:Name="PocketBox" Content="Pocket" Foreground="White" VerticalAlignment="Center" Margin="0,0,12,0"/>
+    <CheckBox x:Name="CannyBox" Content="Canny" Foreground="White" VerticalAlignment="Center" Margin="0,0,12,0"/>
+    <Button x:Name="SweepButton" Content="Sweep thresholds" Click="Sweep_Click" Padding="12,6" IsEnabled="False"/>
+   </WrapPanel>
+   <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="#B6D8FF" Margin="0,0,0,10"/>
+  </StackPanel>
+  <DataGrid x:Name="Trials" DockPanel.Dock="Bottom" Height="190" IsReadOnly="True" AutoGenerateColumns="False" SelectionChanged="TrialChanged" Foreground="#111" Background="White">
+   <DataGrid.Columns>
+    <DataGridTextColumn Header="Threshold /255" Binding="{Binding Threshold}" Width="120"/>
+    <DataGridTextColumn Header="Result" Binding="{Binding Result}" Width="*"/>
+    <DataGridTextColumn Header="Length mm" Binding="{Binding Length}" Width="100"/>
+    <DataGridTextColumn Header="Width mm" Binding="{Binding Width}" Width="100"/>
+    <DataGridTextColumn Header="X mm" Binding="{Binding X}" Width="85"/>
+    <DataGridTextColumn Header="Y mm" Binding="{Binding Y}" Width="85"/>
+    <DataGridTextColumn Header="Axis deg" Binding="{Binding Angle}" Width="85"/>
+   </DataGrid.Columns>
+  </DataGrid>
+  <Grid Margin="0,0,0,12">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <DockPanel Margin="0,0,6,0"><TextBlock DockPanel.Dock="Top" Text="RAW CAPTURE" FontWeight="SemiBold"/><Image x:Name="Raw" Stretch="Uniform"/></DockPanel>
+   <DockPanel Grid.Column="1" Margin="6,0,0,0"><TextBlock DockPanel.Dock="Top" Text="DETECTOR INPUT / SELECTED TRIAL" FontWeight="SemiBold"/><Image x:Name="Processed" Stretch="Uniform"/></DockPanel>
+  </Grid>
+ </DockPanel>
+</Window>

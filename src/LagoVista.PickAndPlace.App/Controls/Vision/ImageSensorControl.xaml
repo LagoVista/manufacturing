@@ -55,6 +55,7 @@
             </Button.Content>
         </Button>
 
+        <Button Grid.Row="2" HorizontalAlignment="Right" Margin="0,2,52,2" Content="Tune" Click="TuneRectangle_Click" ToolTip="Capture-only rectangle threshold tuning"/>
         <StackPanel Orientation="Horizontal" Grid.Row="2" >
             <Button  x:Name="Stop" Command="{Binding StopCaptureCommand}" Margin="2" Style="{StaticResource VideoControlButton}" ToolTip="Stop Capture" >
                 <Button.Content>

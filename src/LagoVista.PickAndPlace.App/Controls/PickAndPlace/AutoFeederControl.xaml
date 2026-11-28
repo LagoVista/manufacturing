@@ -111,6 +111,7 @@
                     <Button Content="Light OFF" Command="{Binding TurnOffPreviewLightCommand}" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}" Foreground="#D6E4F2" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
+                    <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </WrapPanel>
                   <Border Background="#263342" CornerRadius="5" Padding="8" Margin="0,4,0,4">

@@ -61,6 +61,13 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             InitializeComponent();
         }
 
+        private void TuneRectangle_Click(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel?.PlacementBusy != false) return;
+            if (ViewModel.Machine?.PositionImageCaptureService is LagoVista.PickAndPlace.App.Services.ImageCaptureService capture)
+                new RectangleTuningWindow(capture) { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+
         private void VisionSettings_Click(object sender, RoutedEventArgs e)
         {
             var vm = SLWIOC.Create<IVisionProfileViewModel>();
