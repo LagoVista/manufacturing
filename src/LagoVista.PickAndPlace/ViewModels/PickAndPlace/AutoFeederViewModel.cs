@@ -318,7 +318,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var profile = camera?.CurrentVisionProfile;
                 return camera == null || profile == null ? "Position camera/profile unavailable." :
                     $"Active: {profile.Name} ({profile.Key}) | {camera.EffectivePixelsPerMM:F1} px/mm | " +
-                    $"Find circles: {profile.FindCircles} | Shape detection: {profile.PerformShapeDetection} | " +
+                    $"Find circles: {profile.FindCircles} | Rectangles: {profile.FindRectangles} | Shape detection: {profile.PerformShapeDetection} | " +
                     $"Threshold: {(profile.AutoThreshold ? "Otsu" : profile.PrimaryThreshold.ToString("F0"))} | " +
                     $"Invert: {profile.Invert} | Search radius: {profile.TargetImageRadius:F2} mm";
             }
@@ -500,6 +500,27 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
+        // Use the tape-color profiles for supervised commissioning. Do not
+        // change the working landmark profile or start the legacy auto-jog handler.
+        private void ActivatePickupVision(IMachine machine)
+        {
+            var color = CurrentComponentPackage?.TapeColor?.Value ?? TapeColors.White;
+            if (!EntityHeader.IsNullOrEmpty(CurrentComponent?.TapeColor))
+                color = CurrentComponent.TapeColor.Value;
+            var key = color == TapeColors.Black ? VisionProfile.VisionProfile_PartInBlackTape :
+                color == TapeColors.Clear ? VisionProfile.VisionProfile_PartInClearTape :
+                VisionProfile.VisionProfile_PartInWhiteTape;
+            machine.SetVisionProfile(CameraTypes.Position, key);
+            var capture = machine.PositionImageCaptureService;
+            var profile = capture?.Camera?.CurrentVisionProfile;
+            if (profile?.Key != key)
+                throw new InvalidOperationException("Part-in-tape profile unavailable: " + key);
+            profile.FindRectangles = true;
+            profile.PerformShapeDetection = true;
+            capture.ResetDetections();
+            RaisePropertyChanged(nameof(ActiveVisionProfileSummary));
+        }
+
         private async Task NavigateGeometryAsync(GeometryTarget target)
         {
             if (!CanNavigateGeometry()) return;
@@ -536,8 +557,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var capture = machine.PositionImageCaptureService;
                 if (capture?.Camera?.CameraType?.Value != CameraTypes.Position)
                     throw new InvalidOperationException("Position camera unavailable.");
-                machine.SetVisionProfile(CameraTypes.Position, target == GeometryTarget.Fiducial
-                    ? VisionProfile.VisionProfile_FeederLandmark : VisionProfile.VisionProfile_Defauilt);
+                if (target == GeometryTarget.Pickup)
+                    ActivatePickupVision(machine);
+                else
+                    machine.SetVisionProfile(CameraTypes.Position, target == GeometryTarget.Fiducial
+                        ? VisionProfile.VisionProfile_FeederLandmark : VisionProfile.VisionProfile_Defauilt);
                 var ready = await capture.EnsureCaptureReadyAsync();
                 if (!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
                 await CheckAsync();

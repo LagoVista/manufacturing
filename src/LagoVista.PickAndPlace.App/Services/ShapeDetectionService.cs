@@ -513,6 +513,10 @@ namespace LagoVista.PickAndPlace.App.Services
 
                     var raw = img;
                     var profile = camera.CurrentVisionProfile;
+                    var partInTape = camera.CameraType?.Value == CameraTypes.Position &&
+                        (profile.Key == VisionProfile.VisionProfile_PartInBlackTape ||
+                         profile.Key == VisionProfile.VisionProfile_PartInWhiteTape ||
+                         profile.Key == VisionProfile.VisionProfile_PartInClearTape);
                     var autoKnownLocation = camera.CameraType?.Value == CameraTypes.Position &&
                         CircleAutoThresholdProfiles.IsSupported(profile.Key) && profile.AutoThreshold;
                     if (camera.CameraType?.Value == CameraTypes.Position &&
@@ -579,9 +583,13 @@ namespace LagoVista.PickAndPlace.App.Services
                                 input = inverted;
                             }
 
-                            if (camera.CurrentVisionProfile.ApplyThreshold)
+                            double? effectiveThreshold = null;
+                            if (camera.CurrentVisionProfile.ApplyThreshold || (partInTape && profile.AutoThreshold))
                             {
-                                CvInvoke.Threshold(input, thresholdGray, camera.CurrentVisionProfile.PrimaryThreshold / 100.0 * 255, 255, ThresholdType.Binary);
+                                var auto = partInTape && profile.AutoThreshold;
+                                effectiveThreshold = CvInvoke.Threshold(input, thresholdGray,
+                                    auto ? 0 : profile.PrimaryThreshold / 100.0 * 255, 255,
+                                    auto ? ThresholdType.Binary | ThresholdType.Otsu : ThresholdType.Binary);
                                 input = thresholdGray;
                             }
 
@@ -679,6 +687,34 @@ namespace LagoVista.PickAndPlace.App.Services
                                             camera, size);
                                         return displayDisc.Clone();
                                     }
+                                }
+                            }
+
+                            // Show the actual binary/edge image passed to FindContours,
+                            // not a separate display threshold. Leave every other profile unchanged.
+                            if (partInTape && profile.PerformShapeDetection && profile.FindRectangles)
+                            {
+                                using (var display = img.Clone())
+                                {
+                                    var busy = _machineRepo.CurrentMachine.Busy;
+                                    if (!profile.ShowOriginalImage && !busy)
+                                        CvInvoke.CvtColor(_rectangleDetector.Image, display, ColorConversion.Gray2Bgr);
+                                    else if (!profile.ShowOriginalImage)
+                                        CvInvoke.CvtColor(input, display, ColorConversion.Gray2Bgr);
+                                    if (!busy) RenderOutput(new MVImage<IInputOutputArray>(display), camera, size);
+                                    var mode = effectiveThreshold.HasValue
+                                        ? $"{(profile.AutoThreshold ? "OTSU" : "MANUAL")} {effectiveThreshold.Value:F0}/255 ({effectiveThreshold.Value * 100 / 255:F0}/100)"
+                                        : "PRE-THRESHOLD OFF";
+                                    DrawOutlinedCircleText(display,
+                                        $"{(profile.ShowOriginalImage ? "RAW" : busy ? "PREPROCESSING" : "CONTOUR INPUT")} | {mode}",
+                                        new Point(10, 22), 0.46, 1, new MCvScalar(0, 255, 255));
+                                    var rects = _rectangleDetector.FoundRectangles.ToList();
+                                    var best = rects.OrderByDescending(r => r.FoundCount).FirstOrDefault();
+                                    DrawOutlinedCircleText(display, busy ? "DETECTION PAUSED: MACHINE BUSY" :
+                                        best == null ? "NO RECTANGLE - PRESENCE UNKNOWN" :
+                                        $"{rects.Count} CANDIDATE(S) | {(best.Stabilized ? "STABLE" : "ACQUIRING")} | {best.Summary}",
+                                        new Point(10, 43), 0.40, 1, new MCvScalar(0, 255, 255));
+                                    return display.Clone();
                                 }
                             }
 
