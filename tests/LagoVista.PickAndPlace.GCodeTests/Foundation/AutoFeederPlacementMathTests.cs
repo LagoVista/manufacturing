@@ -119,5 +119,25 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(AutoFeederPlacementMath.TryMeasure(p, p, obs, 10, 1, .5, 2,
                 new Point2D<double>(200, 200), out _, out _), Is.False);
         }
+        [Test]
+        public void VerifiedPickupOffsetsAreLandmarkRelative()
+        {
+            Assert.That(AutoFeederPlacementMath.TryVerifiedPickupOffsets(
+                new Point2D<double>(20,30),new Point2D<double>(16.5,12),
+                new Point2D<double>(20.1,10),FeederRotations.Zero,new Point2D<double>(100,100),
+                out var hole,out var pickup),Is.True);
+            Assert.That(hole.X,Is.EqualTo(-3.5).Within(.001));
+            Assert.That(hole.Y,Is.EqualTo(-18).Within(.001));
+            Assert.That(pickup.X,Is.EqualTo(.1).Within(.001));
+            Assert.That(pickup.Y,Is.EqualTo(-20).Within(.001));
+        }
+        [Test]
+        public void VerifiedPickupOffsetsRejectAdjacentPocket()
+        {
+            Assert.That(AutoFeederPlacementMath.TryVerifiedPickupOffsets(
+                new Point2D<double>(20,30),new Point2D<double>(16.5,12),
+                new Point2D<double>(20,14),FeederRotations.Zero,new Point2D<double>(100,100),
+                out _,out _),Is.False);
+        }
     }
 }

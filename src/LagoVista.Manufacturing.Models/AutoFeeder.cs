@@ -155,6 +155,14 @@ namespace LagoVista.Manufacturing.Models
             set => Set(ref _pickOffset, value);
         }
 
+        // Optional measured tape reference relative to the calibrated landmark.
+        // Legacy feeders without a reference require calibration before validation.
+        public Point2D<double> TapeHoleOffset { get; set; }
+        public string TapeCalibrationComponentId { get; set; }
+        public string TapeCalibrationFeederId { get; set; }
+        public int? TapeCalibrationSlot { get; set; }
+        public FeederRotations? TapeCalibrationRailRotation { get; set; }
+
         Point2D<double> _fiducialOffset;
         [FormField(LabelResource: ManufacturingResources.Names.Feeder_FiducialOffsetFromSlotOriign, FieldType: FieldTypes.Point2D,
            HelpResource: ManufacturingResources.Names.Feeder_FiducialOffsetFromSlotOriign_Help, ResourceType: typeof(ManufacturingResources))]

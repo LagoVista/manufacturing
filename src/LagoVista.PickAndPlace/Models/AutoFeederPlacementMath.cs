@@ -68,6 +68,21 @@ namespace LagoVista.PickAndPlace.Models
             return true;
         }
 
+        // Saved reference and pickup must agree with the selected V1 pocket phase.
+        public static bool TryVerifiedPickupOffsets(Point2D<double> landmark, Point2D<double> hole,
+            Point2D<double> pocket, FeederRotations rotation, Point2D<double> workArea,
+            out Point2D<double> holeOffset, out Point2D<double> pickupOffset)
+        {
+            holeOffset = pickupOffset = null;
+            if (!BoardRigidTransform.InWorkArea(landmark,workArea) ||
+                !BoardRigidTransform.InWorkArea(pocket,workArea) ||
+                !TryPickupFromTapeHole(hole,rotation,workArea,out var expected) ||
+                BoardRigidTransform.Distance(expected,pocket)>1.0) return false;
+            holeOffset=hole-landmark;
+            pickupOffset=pocket-landmark;
+            return BoardRigidTransform.Valid(holeOffset) && BoardRigidTransform.Valid(pickupOffset);
+        }
+
         public static bool TryBackfillFirstSlot(Point2D<double> oldOrigin, Point2D<double> measuredOffset,
             Point2D<double> nominalOffset, int slot, int firstSlot, Point2D<double> workArea, out Point2D<double> origin)
         {
