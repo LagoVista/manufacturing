@@ -22,6 +22,8 @@ namespace LagoVista.PickAndPlace.Interfaces.Services
         string LatestNozzleRejection { get; }
         string LatestCalibrationDiscDiagnostic { get; }
         string LatestBoardFiducialDiagnostic { get; }
+        // Diagnostic-only rejection/acceptance details for the three-dot feeder landmark.
+        string LatestFeederLandmarkDiagnostic { get; }
         MVLocatedCircle FoundCircle { get; }
         ObservableCollection<MVLocatedCircle> FoundCircles { get; }
     }
