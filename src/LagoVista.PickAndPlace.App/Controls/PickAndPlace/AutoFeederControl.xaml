@@ -237,7 +237,9 @@
                     <Button Content="Save Feeder Offset" Command="{Binding SavePlacementCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="{Binding RailReferenceCandidateText}" FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,8,0,4"/>
                     <Button Content="Save Rail Reference" Command="{Binding SaveRailReferenceCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <Button Content="Calibrate Feeder (save geometry)" Command="{Binding CalibrateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,8,0,4"/>
+                    <CheckBox Content="Session only (no cloud saves)" IsChecked="{Binding SessionOnlyCalibration}" Margin="0,8,0,4" Foreground="#E2EDF8"/>
+                    <TextBlock Text="Session mode uses the existing calibrated landmark. Tape offsets and presence references stay in memory and are discarded on feeder change or app restart. Uncheck only after the cloud models are updated." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <Button Content="Calibrate Feeder" Command="{Binding CalibrateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,8,0,4"/>
                     <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="Presence setup (one time): verify a known loaded or empty presentation pocket before labeling. No automatic advance." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                     <Button Content="Teach Occupied Pocket" Command="{Binding TeachOccupiedCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
