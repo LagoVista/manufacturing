@@ -111,6 +111,30 @@
                     <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </WrapPanel>
+                  <Border Background="#263342" CornerRadius="5" Padding="8" Margin="0,4,0,4">
+                    <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.Key}" Value="feederlandmark"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                    </Style></Border.Style>
+                    <StackPanel>
+                      <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
+                      <WrapPanel>
+                        <TextBlock Text="LIVE DETECTOR INPUT" FontSize="13" FontWeight="Bold" Foreground="#A7D6FF" Margin="0,0,12,0"/>
+                        <CheckBox Content="Show raw image" Foreground="White" Margin="0,0,12,0" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.ShowOriginalImage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <CheckBox Content="Auto threshold (Otsu)" Foreground="White" Margin="0,0,12,0" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.AutoThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <CheckBox Content="Invert" Foreground="White" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.Invert, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                      </WrapPanel>
+                      <Grid Margin="0,5,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="Manual threshold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Slider Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Value="{Binding Machine.PositionImageCaptureService.Profile.PrimaryThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                          <Slider.Style><Style TargetType="Slider"><Style.Triggers><DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.AutoThreshold}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></Slider.Style>
+                        </Slider>
+                        <TextBlock Grid.Column="2" Text="{Binding Machine.PositionImageCaptureService.Profile.PrimaryThreshold, StringFormat='{}{0}/100'}" FontSize="13" Foreground="#A9D9FF" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                      </Grid>
+                      <TextBlock Text="Uncheck Show raw image to see the actual binary detector input. Auto threshold must be off for manual adjustments." FontSize="12" Foreground="#D6E4F2" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
                   <TextBlock Text="{Binding Machine.PositionImageCaptureService.CaptureDiagnostics}" Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
                 <Border Grid.Row="3" Background="#101721" CornerRadius="6" Padding="8">

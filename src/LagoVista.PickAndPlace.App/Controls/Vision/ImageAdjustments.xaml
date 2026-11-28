@@ -71,7 +71,14 @@
                         <Label Content="Manual Threshold" Style="{StaticResource Caption}" FontWeight="Bold" />
                         <Label Content="{Binding Profile.PrimaryThreshold, FallbackValue=3}" Style="{StaticResource Value}" />
                     </StackPanel>
-                    <Slider Value="{Binding Path=Profile.PrimaryThreshold, Mode=TwoWay}" Minimum="0" Maximum="100" SmallChange="0" LargeChange="5" ToolTip="{Binding CannyLowThresholdHelp}" />
+                    <Slider Value="{Binding Path=Profile.PrimaryThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" ToolTip="Manual threshold (0-100). Turn off Auto Threshold to adjust the feeder landmark.">
+                        <Slider.Style><Style TargetType="Slider"><Style.Triggers>
+                            <MultiDataTrigger><MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Profile.Key}" Value="feederlandmark"/>
+                                <Condition Binding="{Binding Profile.AutoThreshold}" Value="True"/>
+                            </MultiDataTrigger.Conditions><Setter Property="IsEnabled" Value="False"/></MultiDataTrigger>
+                        </Style.Triggers></Style></Slider.Style>
+                    </Slider>
                     <CheckBox Content="Auto Threshold" IsChecked="{Binding Profile.AutoThreshold, Mode=TwoWay}"
                               Margin="0,8,0,0" ToolTip="Uses fresh grayscale ROI Otsu segmentation. Uncheck to restore manual threshold.">
                         <CheckBox.Style>
@@ -88,6 +95,9 @@
                                         <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Profile.Key}" Value="feederfiducial">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Profile.Key}" Value="feederlandmark">
                                         <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Profile.Key}" Value="tapehole">

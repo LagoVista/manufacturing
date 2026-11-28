@@ -741,7 +741,8 @@ namespace LagoVista.PickAndPlace.App.Services
         {
             var p=camera.CurrentVisionProfile;
             var geometry=(camera.EffectivePixelsPerMM,p.TargetImageRadius,p.HoughCirclesMinRadius,
-                p.HoughCirclesMaxRadius,p.ErrorToleranceMM,p.StabilizationCount);
+                p.HoughCirclesMaxRadius,p.ErrorToleranceMM,p.StabilizationCount,
+                p.AutoThreshold, p.AutoThreshold ? (byte)0 : p.PrimaryThreshold, p.Invert);
             if(!ReferenceEquals(_autoProfile,p) || !Equals(_autoGeometry, geometry))
             {
                 _autoProfile=p; _autoGeometry=geometry; _autoThresholdGate.Reset();
@@ -779,7 +780,7 @@ namespace LagoVista.PickAndPlace.App.Services
                     var searchCenter = new Point(size.Width / 2, size.Height / 2);
                     CvInvoke.Circle(display, searchCenter, searchRadius, new MCvScalar(0,255,255), 2, LineType.AntiAlias);
                     DrawFeederLandmarkDiagnostics(display, size, p, scale, threshold,
-                        _circleDetector.LatestFeederLandmarkDiagnostic,
+                        status == "DETECTION PAUSED" ? "Detector paused; preview remains live." : _circleDetector.LatestFeederLandmarkDiagnostic,
                         _circleDetector.FoundCircles.FirstOrDefault(), status);
                     return display.Clone();
                 }
@@ -799,9 +800,9 @@ namespace LagoVista.PickAndPlace.App.Services
             CvInvoke.Rectangle(image, new Rectangle(6, 6, panelWidth, panelHeight),
                 new MCvScalar(10, 16, 25), -1);
             var mode = profile.AutoThreshold ? $"OTSU {threshold:F0}/255" :
-                $"MANUAL {profile.PrimaryThreshold:F0}/100";
+                $"MANUAL {profile.PrimaryThreshold:F0}/100 ({threshold:F0}/255)";
             DrawOutlinedCircleText(image,
-                $"FEEDER LANDMARK | {scale:F1} px/mm | {mode}",
+                $"{(profile.ShowOriginalImage ? "RAW" : "BINARY INPUT")} | FEEDER | {mode}",
                 new Point(left, 29), font, 1, new MCvScalar(255,255,255));
             var stateColor = state.StartsWith("STABLE", StringComparison.Ordinal)
                 ? new MCvScalar(0,255,0) : new MCvScalar(0,220,255);

@@ -40,14 +40,24 @@
         </Grid.ColumnDefinitions>
         
 
-        <TextBlock Style="{StaticResource label}"  Text="Raw Image"  Grid.Row="0" />
+        <TextBlock Grid.Row="0"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource label}"><Setter Property="Text" Value="Raw Image"/>
+            <Style.Triggers><DataTrigger Binding="{Binding Profile.Key}" Value="feederlandmark"><Setter Property="Text" Value="Raw Image (off = binary)"/></DataTrigger></Style.Triggers>
+        </Style></TextBlock.Style></TextBlock>
         <CheckBox IsChecked="{Binding Profile.ShowOriginalImage, Mode=TwoWay}" Grid.Row="0" Grid.Column="1" />
 
         <TextBlock Style="{StaticResource label}"  Text="Apply Mask"  Grid.Row="0" Grid.Column="2" />
-        <CheckBox IsChecked="{Binding Profile.ApplyMask, Mode=TwoWay}" Grid.Row="0" Grid.Column="3" />
+        <CheckBox IsChecked="{Binding Profile.ApplyMask, Mode=TwoWay}" Grid.Row="0" Grid.Column="3">
+            <CheckBox.Style><Style TargetType="CheckBox"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/>
+                <Style.Triggers><DataTrigger Binding="{Binding Profile.Key}" Value="feederlandmark"><Setter Property="IsEnabled" Value="False"/><Setter Property="ToolTip" Value="Feeder landmark uses its own fixed preprocessing. Uncheck Raw Image to view actual detector input."/></DataTrigger></Style.Triggers>
+            </Style></CheckBox.Style>
+        </CheckBox>
 
         <TextBlock Style="{StaticResource label}"  Text="Apply Threshold"  Grid.Row="1" Grid.Column="2" />
-        <CheckBox IsChecked="{Binding Profile.ApplyThreshold, Mode=TwoWay}" Grid.Row="1" Grid.Column="3" />
+        <CheckBox IsChecked="{Binding Profile.ApplyThreshold, Mode=TwoWay}" Grid.Row="1" Grid.Column="3">
+            <CheckBox.Style><Style TargetType="CheckBox"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/>
+                <Style.Triggers><DataTrigger Binding="{Binding Profile.Key}" Value="feederlandmark"><Setter Property="IsEnabled" Value="False"/><Setter Property="ToolTip" Value="Feeder landmark uses its own fixed preprocessing. Uncheck Raw Image to view actual detector input."/></DataTrigger></Style.Triggers>
+            </Style></CheckBox.Style>
+        </CheckBox>
 
         <TextBlock Style="{StaticResource label}"  Text="Invert Pixel"  Grid.Row="2" Grid.Column="2" />
         <CheckBox IsChecked="{Binding Profile.Invert, Mode=TwoWay}" Grid.Row="2" Grid.Column="3" />
@@ -59,7 +69,11 @@
         <CheckBox IsChecked="{Binding Camera.MirrorYAxis, Mode=TwoWay}" Grid.Row="4" Grid.Column="3" />
 
         <TextBlock Style="{StaticResource label}"  Text="Blur Image"  Grid.Row="1" />
-        <CheckBox IsChecked="{Binding Profile.UseBlurredImage, Mode=TwoWay}" Grid.Row="1" Grid.Column="1" />
+        <CheckBox IsChecked="{Binding Profile.UseBlurredImage, Mode=TwoWay}" Grid.Row="1" Grid.Column="1">
+            <CheckBox.Style><Style TargetType="CheckBox"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/>
+                <Style.Triggers><DataTrigger Binding="{Binding Profile.Key}" Value="feederlandmark"><Setter Property="IsEnabled" Value="False"/><Setter Property="ToolTip" Value="Feeder landmark uses its own fixed preprocessing. Uncheck Raw Image to view actual detector input."/></DataTrigger></Style.Triggers>
+            </Style></CheckBox.Style>
+        </CheckBox>
 
         <TextBlock Style="{StaticResource label}"  Text="Find Circles"  Grid.Row="2" />
         <CheckBox IsChecked="{Binding Profile.FindCircles, Mode=TwoWay}" Grid.Row="2" Grid.Column="1" />

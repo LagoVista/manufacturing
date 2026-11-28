@@ -1376,7 +1376,8 @@ namespace LagoVista.PickAndPlace.App.Services
                                         if (_captureDiagnosticsDirty || sourceSizeChanged)
                                             UpdateCaptureDiagnostics();
                                         _lastFrameUtc = DateTimeOffset.UtcNow;                                        
-                                        if (Profile.PerformShapeDetection || Profile.Key == VisionProfile.VisionProfile_FeederBarcode)
+                                        if (Profile.PerformShapeDetection || Profile.Key == VisionProfile.VisionProfile_FeederBarcode ||
+                                            Profile.Key == VisionProfile.VisionProfile_FeederLandmark)
                                         {
                                             using (var results = _shapeDetectorService.PerformShapeDetection(new MVImage<Image<Bgr, byte>>(resized), Camera, resized.Size, FeederBarcodeVertical))
                                             {
