@@ -573,12 +573,9 @@ namespace LagoVista.Manufacturing.Models
             set { Set(ref _zStepMode, value); }
         }
 
-        // Local-only until the server Machine REST contract can be extended.
-        // This is deliberately not serialized to the current API.
         private EntityHeader<VacuumSensorTransportTypes> _vacuumSensorTransport =
             EntityHeader<VacuumSensorTransportTypes>.Create(VacuumSensorTransportTypes.M170);
 
-        [JsonIgnore]
         [FormField(LabelResource: ManufacturingResources.Names.VacuumSensorTransport_Label,
             EnumType: typeof(VacuumSensorTransportTypes), FieldType: FieldTypes.Picker,
             IsRequired: true, ResourceType: typeof(ManufacturingResources))]
