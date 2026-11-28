@@ -14,7 +14,7 @@ namespace LagoVista.PickAndPlace.Interfaces.Services
 {
     public interface IShapeDetectorService<T> where T : class, IDisposable
     {
-        T PerformShapeDetection(IMVImage<T> image, MachineCamera camera, Size size, bool? feederBarcodeVertical = null);
+        T PerformShapeDetection(IMVImage<T> image, MachineCamera camera, Size size, bool? feederBarcodeVertical = null, ComponentRectangleExpectation componentExpectation = null);
 
         // Sampled from the same processed frame as the barcode overlay.
         byte[] LatestFeederBarcodeSignal { get; }

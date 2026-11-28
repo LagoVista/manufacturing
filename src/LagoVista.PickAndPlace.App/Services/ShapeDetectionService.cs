@@ -423,7 +423,7 @@ namespace LagoVista.PickAndPlace.App.Services
         }
 
         private void FindShapes(IMVImage<IInputOutputArray> input, IInputOutputArray output,
-            MachineCamera camera, System.Drawing.Size size, double? expectedOpeningDiameterOverrideMm)
+            MachineCamera camera, System.Drawing.Size size, double? expectedOpeningDiameterOverrideMm, ComponentRectangleExpectation componentExpectation)
         {
             if (!_machineRepo.CurrentMachine.Busy)
             {
@@ -440,12 +440,13 @@ namespace LagoVista.PickAndPlace.App.Services
                         _latestCalibrationDiscDiagnostic = "Circle detection disabled in active profile.";
                 }
                 if (camera.CurrentVisionProfile.FindCorners) _cornerDetector.FindCorners(input, camera, size); else _cornerDetector.Reset();
-                if (camera.CurrentVisionProfile.FindRectangles) _rectangleDetector.FindRectangles(input, camera, size); else _rectangleDetector.Reset();
+                if (camera.CurrentVisionProfile.FindRectangles) _rectangleDetector.FindRectangles(input, camera, size, componentExpectation); else _rectangleDetector.Reset();
                 if (camera.CurrentVisionProfile.FindLines) _lineDetector.FindLines(input, camera, size); else _lineDetector.Reset();
                 //if(camera.CurrentVisionProfile.FindLines) _line
             }
             else
             {
+                if (componentExpectation != null) _rectangleDetector.Reset();
                 if (camera.CurrentVisionProfile.Key == VisionProfile.VisionProfile_CalibrationDisc)
                     _latestCalibrationDiscDiagnostic = "Detector paused: machine Busy.";
             //    _cornerDetector.Reset();
@@ -456,7 +457,7 @@ namespace LagoVista.PickAndPlace.App.Services
             }
         }
 
-        public Image<Bgr, byte> PerformShapeDetection(IMVImage<Image<Bgr, byte>> source, MachineCamera camera, Size size, bool? feederBarcodeVertical = null)
+        public Image<Bgr, byte> PerformShapeDetection(IMVImage<Image<Bgr, byte>> source, MachineCamera camera, Size size, bool? feederBarcodeVertical = null, ComponentRectangleExpectation componentExpectation = null)
         {
             if (source == null || source.Image == null)
             {
@@ -517,6 +518,7 @@ namespace LagoVista.PickAndPlace.App.Services
                         (profile.Key == VisionProfile.VisionProfile_PartInBlackTape ||
                          profile.Key == VisionProfile.VisionProfile_PartInWhiteTape ||
                          profile.Key == VisionProfile.VisionProfile_PartInClearTape);
+                    if (!partInTape) componentExpectation = null;
                     var autoKnownLocation = camera.CameraType?.Value == CameraTypes.Position &&
                         CircleAutoThresholdProfiles.IsSupported(profile.Key) && profile.AutoThreshold;
                     if (camera.CameraType?.Value == CameraTypes.Position &&
@@ -661,7 +663,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                         ? (IInputOutputArray)gray
                                         : input;
                                 FindShapes(new MVImage<IInputOutputArray>(shapeInput),
-                                    output, camera, size, expectedOpeningDiameterOverrideMm);
+                                    output, camera, size, expectedOpeningDiameterOverrideMm, componentExpectation);
                             }
 
                             // Visualize the very same Otsu binary segmentation
@@ -710,10 +712,18 @@ namespace LagoVista.PickAndPlace.App.Services
                                         new Point(10, 22), 0.46, 1, new MCvScalar(0, 255, 255));
                                     var rects = _rectangleDetector.FoundRectangles.ToList();
                                     var best = rects.OrderByDescending(r => r.FoundCount).FirstOrDefault();
-                                    DrawOutlinedCircleText(display, busy ? "DETECTION PAUSED: MACHINE BUSY" :
-                                        best == null ? "NO RECTANGLE - PRESENCE UNKNOWN" :
-                                        $"{rects.Count} CANDIDATE(S) | {(best.Stabilized ? "STABLE" : "ACQUIRING")} | {best.Summary}",
-                                        new Point(10, 43), 0.40, 1, new MCvScalar(0, 255, 255));
+                                    if (componentExpectation != null)
+                                    {
+                                        DrawFeederCornerLabel(display, size,
+                                            $"PACKAGE {componentExpectation.PackageId} {componentExpectation.LongMm:F2} x {componentExpectation.ShortMm:F2} mm", 0, new MCvScalar(255,255,255));
+                                        DrawFeederCornerLabel(display, size, busy ? "PAUSED" :
+                                            _rectangleDetector.LatestComponentDiagnostic ?? "NO BODY CANDIDATE", 1, new MCvScalar(0,255,255));
+                                    }
+                                    else
+                                        DrawOutlinedCircleText(display, busy ? "DETECTION PAUSED: MACHINE BUSY" :
+                                            best == null ? "NO RECTANGLE - PRESENCE UNKNOWN" :
+                                            $"{rects.Count} CANDIDATE(S) | {(best.Stabilized ? "STABLE" : "ACQUIRING")} | {best.Summary}",
+                                            new Point(10, 43), 0.40, 1, new MCvScalar(0, 255, 255));
                                     return display.Clone();
                                 }
                             }

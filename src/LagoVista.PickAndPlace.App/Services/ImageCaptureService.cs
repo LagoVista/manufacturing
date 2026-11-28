@@ -165,6 +165,7 @@ namespace LagoVista.PickAndPlace.App.Services
 
         private void BindCamera(IMachine machine)
         {
+            System.Threading.Volatile.Write(ref _componentRectangleExpectation, null);
             if (Camera != null)
                 Camera.PropertyChanged -= Camera_PropertyChanged;
             if (_observedScaleProfile != null)
@@ -198,6 +199,7 @@ namespace LagoVista.PickAndPlace.App.Services
         {
             if(e.PropertyName == nameof(Camera.CurrentVisionProfile))
             {
+                System.Threading.Volatile.Write(ref _componentRectangleExpectation, null);
                 // A new vision profile may be looking for an entirely different circle.
                 ObserveCurrentProfileScale();
                 _shapeDetectorService.Reset();
@@ -209,6 +211,15 @@ namespace LagoVista.PickAndPlace.App.Services
                 // they retain their original px/mm value otherwise.
                 _shapeDetectorService.Reset();
             }
+        }
+
+        private ComponentRectangleExpectation _componentRectangleExpectation;
+
+        public void SetComponentRectangleExpectation(ComponentRectangleExpectation expectation)
+        {
+            System.Threading.Volatile.Write(ref _componentRectangleExpectation, expectation);
+            System.Threading.Volatile.Write(ref _latestRectangleFrame, null);
+            _shapeDetectorService.Reset();
         }
 
         public void ResetDetections()
@@ -1379,7 +1390,8 @@ namespace LagoVista.PickAndPlace.App.Services
                                         if (Profile.PerformShapeDetection || Profile.Key == VisionProfile.VisionProfile_FeederBarcode ||
                                             Profile.Key == VisionProfile.VisionProfile_FeederLandmark)
                                         {
-                                            using (var results = _shapeDetectorService.PerformShapeDetection(new MVImage<Image<Bgr, byte>>(resized), Camera, resized.Size, FeederBarcodeVertical))
+                                            var componentExpectation = System.Threading.Volatile.Read(ref _componentRectangleExpectation);
+                                            using (var results = _shapeDetectorService.PerformShapeDetection(new MVImage<Image<Bgr, byte>>(resized), Camera, resized.Size, FeederBarcodeVertical, componentExpectation))
                                             {
                                                 if (Profile.Key == VisionProfile.VisionProfile_FeederBarcode && results != null)
                                                 {
@@ -1401,7 +1413,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                                 // shape detection. This is the sole basis for
                                                 // an automated EMPTY observation; no rectangles
                                                 // in a stale frame cannot establish absence.
-                                                if (results != null && CameraType == CameraTypes.Position &&
+                                                if (results != null && componentExpectation == null && CameraType == CameraTypes.Position &&
                                                     Profile.FindRectangles)
                                                 {
                                                     var frameId = System.Threading.Interlocked.Increment(

@@ -37,9 +37,18 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             _edges = new UMat();
         }
 
-        public void FindRectangles(IMVImage<IInputOutputArray> input, MachineCamera camera, System.Drawing.Size size)
+        private ComponentRectangleExpectation _activeExpectation;
+        public string LatestComponentDiagnostic { get; private set; }
+
+        public void FindRectangles(IMVImage<IInputOutputArray> input, MachineCamera camera, System.Drawing.Size size, ComponentRectangleExpectation componentExpectation = null)
         {
             _iteration++;
+            if (!ReferenceEquals(_activeExpectation, componentExpectation))
+            {
+                Reset();
+                _activeExpectation = componentExpectation;
+            }
+            LatestComponentDiagnostic = null;
 
             var profile = camera.CurrentVisionProfile;
 
@@ -76,6 +85,11 @@ namespace LagoVista.PickAndPlace.App.MachineVision
 
                 CvInvoke.FindContours(_edges, contours, null, retrType, ChainApproxMethod.ChainApproxSimple);
                 int count = contours.Size;
+                if (componentExpectation != null)
+                {
+                    FindComponentRectangle(contours, camera, size, componentExpectation);
+                    return;
+                }
            
                 for (int i = 0; i < count; i++)
                 {
@@ -166,6 +180,63 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             {
                 _foundRectangles.Remove(rect);
             }
+        }
+
+        // Dedicated package-aware selection, sharing the existing contour input.
+        // No legacy locator event or motion: this is supervised geometry preview.
+        private void FindComponentRectangle(VectorOfVectorOfPoint contours, MachineCamera camera,
+            System.Drawing.Size size, ComponentRectangleExpectation expectation)
+        {
+            var scale = camera.EffectivePixelsPerMM;
+            var profile = camera.CurrentVisionProfile;
+            var center = size.Center();
+            var candidates = new List<ComponentRectangleExpectation.Candidate>();
+            var rectangles = new List<RotatedRect>();
+            if (!double.IsFinite(scale) || scale <= 0)
+            {
+                Reset();
+                LatestComponentDiagnostic = "INVALID CAMERA SCALE";
+                return;
+            }
+            for (var i = 0; i < contours.Size; i++)
+            {
+                using (var contour = contours[i])
+                {
+                    if (contour.Size < 4) continue;
+                    var rect = CvInvoke.MinAreaRect(contour);
+                    var w = rect.Size.Width;
+                    var h = rect.Size.Height;
+                    if (w <= 0 || h <= 0) continue;
+                    var dx = (rect.Center.X-center.X)/scale;
+                    var dy = (rect.Center.Y-center.Y)/scale;
+                    if (Math.Sqrt(dx*dx+dy*dy) > profile.TargetImageRadius) continue;
+                    if (rect.GetVertices().Any(p => p.X <= 0 || p.Y <= 0 || p.X >= size.Width-1 || p.Y >= size.Height-1)) continue;
+                    var fill = Math.Abs(CvInvoke.ContourArea(contour,false))/(w*h);
+                    candidates.Add(new ComponentRectangleExpectation.Candidate(rectangles.Count,dx,dy,w/scale,h/scale,fill));
+                    rectangles.Add(rect);
+                }
+            }
+            var selected = expectation.Select(candidates,out var eligible);
+            if (!selected.HasValue)
+            {
+                FoundRectangles.Clear();
+                LatestComponentDiagnostic = eligible == 0 ? "NO BODY MATCH / PRESENCE UNKNOWN" : "AMBIGUOUS BODY MATCH / PRESENCE UNKNOWN";
+                return;
+            }
+            var chosen = rectangles[selected.Value];
+            var previous = FoundRectangles.FirstOrDefault();
+            // One sample per frame; clear when the selected contour jumps.
+            if (previous == null || previous.Iteration != _iteration-1 ||
+                Math.Sqrt(Math.Pow(previous.RotatedRect.Center.X-chosen.Center.X,2)+
+                          Math.Pow(previous.RotatedRect.Center.Y-chosen.Center.Y,2))/scale > 0.20)
+            {
+                FoundRectangles.Clear();
+                previous = new MVLocatedRectangle(camera.CameraType.Value,center,scale,profile.ErrorToleranceMM,profile.StabilizationCount);
+                FoundRectangles.Add(previous);
+            }
+            previous.Iteration = _iteration;
+            previous.Add(chosen);
+            LatestComponentDiagnostic = $"BODY CANDIDATE {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} mm / N={previous.FoundCount}";
         }
 
         public ObservableCollection<MVLocatedRectangle> FoundRectangles { get => _foundRectangles; }

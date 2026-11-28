@@ -69,6 +69,9 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.Vision
         // Start each new physical reference hole with fresh detector history.
         void ResetDetections();
 
+        // Workbench-only geometry preview; null restores legacy detection.
+        void SetComponentRectangleExpectation(ComponentRectangleExpectation expectation);
+
         void StartCapture();
 
         void StopCapture();

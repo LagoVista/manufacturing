@@ -539,9 +539,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var profile = capture?.Camera?.CurrentVisionProfile;
             if (profile?.Key != key)
                 throw new InvalidOperationException("Part-in-tape profile unavailable: " + key);
+            if (CurrentComponentPackage == null || CurrentComponent?.Id != Current?.Component?.Id)
+                throw new InvalidOperationException("Load the assigned component package before inspecting pickup.");
+            var package = CurrentComponentPackage;
+            var expectation = new ComponentRectangleExpectation(package.PackageId, package.Length, package.Width);
             profile.FindRectangles = true;
             profile.PerformShapeDetection = true;
-            capture.ResetDetections();
+            capture.SetComponentRectangleExpectation(expectation);
             RaisePropertyChanged(nameof(ActiveVisionProfileSummary));
         }
 
@@ -1203,6 +1207,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (_placementCandidate != null)
                 PlacementStatus = "Unsaved placement candidate cleared; calibrate again before saving.";
             Interlocked.Increment(ref _placementGeneration);
+            Machine?.PositionImageCaptureService?.SetComponentRectangleExpectation(null);
             ClearPickupProposal();
             _placementCandidate = null;
             _placementFeeder = null;
