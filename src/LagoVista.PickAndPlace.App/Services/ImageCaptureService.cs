@@ -1481,7 +1481,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 (char)((code >> 16) & 0xff),
                 (char)((code >> 24) & 0xff)
             };
-            var text = new string(chars).Trim('\\0', ' ');
+            var text = new string(chars).Trim('\0', ' ');
             return string.IsNullOrWhiteSpace(text) ? "unreported" : text;
         }
 
@@ -1510,10 +1510,10 @@ namespace LagoVista.PickAndPlace.App.Services
                 $"App crop/output: {CaptureFrameSize.Width}x{CaptureFrameSize.Height}\n" +
                 $"Stream: {fourCc} | {FormatCaptureValue(fps)} fps | " +
                 $"AutoExposure Set/readback: {_autoExposureSetSupported}/{FormatCaptureValue(autoExposure)}\n" +
-                $"Brightness Set/readback: {_brightnessSetSupported}/{FormatCaptureValue(brightness)} | " +
-                $"Contrast: {_contrastSetSupported}/{FormatCaptureValue(contrast)} / {FormatCaptureValue(contrast)} | " +
-                $"Exposure: {_exposureSetSupported}/{FormatCaptureValue(exposure)} | " +
-                $"Focus: {_focusSetSupported}/{FormatCaptureValue(focus)}";
+                $"Brightness requested/readback: {FormatCaptureValue(Camera?.EffectiveBrightness ?? double.NaN)}/{_brightnessSetSupported}/{FormatCaptureValue(brightness)} | " +
+                $"Contrast requested/readback: {FormatCaptureValue(Camera?.EffectiveContrast ?? double.NaN)}/{_contrastSetSupported}/{FormatCaptureValue(contrast)}\n" +
+                $"Exposure requested/readback: {FormatCaptureValue(Camera?.EffectiveExposure ?? double.NaN)}/{_exposureSetSupported}/{FormatCaptureValue(exposure)} | " +
+                $"Focus requested/readback: {FormatCaptureValue(Camera?.EffectiveFocus ?? double.NaN)}/{_focusSetSupported}/{FormatCaptureValue(focus)}";
             _captureDiagnosticsDirty = false;
         }
 
