@@ -423,7 +423,7 @@ namespace LagoVista.PickAndPlace.App.Services
         }
 
         private void FindShapes(IMVImage<IInputOutputArray> input, IInputOutputArray output,
-            MachineCamera camera, System.Drawing.Size size, double? expectedOpeningDiameterOverrideMm, ComponentRectangleExpectation componentExpectation)
+            MachineCamera camera, System.Drawing.Size size, double? expectedOpeningDiameterOverrideMm, ComponentRectangleExpectation componentExpectation, bool skipRectangles = false)
         {
             if (!_machineRepo.CurrentMachine.Busy)
             {
@@ -440,7 +440,11 @@ namespace LagoVista.PickAndPlace.App.Services
                         _latestCalibrationDiscDiagnostic = "Circle detection disabled in active profile.";
                 }
                 if (camera.CurrentVisionProfile.FindCorners) _cornerDetector.FindCorners(input, camera, size); else _cornerDetector.Reset();
-                if (camera.CurrentVisionProfile.FindRectangles) _rectangleDetector.FindRectangles(input, camera, size, componentExpectation); else _rectangleDetector.Reset();
+                if (!skipRectangles)
+                {
+                    if (camera.CurrentVisionProfile.FindRectangles) _rectangleDetector.FindRectangles(input, camera, size, componentExpectation);
+                    else _rectangleDetector.Reset();
+                }
                 if (camera.CurrentVisionProfile.FindLines) _lineDetector.FindLines(input, camera, size); else _lineDetector.Reset();
                 //if(camera.CurrentVisionProfile.FindLines) _line
             }
@@ -585,6 +589,9 @@ namespace LagoVista.PickAndPlace.App.Services
                                 input = inverted;
                             }
 
+                            var thresholdSource = input;
+                            var autoPocket = partInTape && componentExpectation?.IsPocket == true &&
+                                profile.AutoThreshold && profile.PerformShapeDetection && profile.FindRectangles;
                             double? effectiveThreshold = null;
                             if (camera.CurrentVisionProfile.ApplyThreshold || (partInTape && profile.AutoThreshold))
                             {
@@ -663,7 +670,28 @@ namespace LagoVista.PickAndPlace.App.Services
                                         ? (IInputOutputArray)gray
                                         : input;
                                 FindShapes(new MVImage<IInputOutputArray>(shapeInput),
-                                    output, camera, size, expectedOpeningDiameterOverrideMm, componentExpectation);
+                                    output, camera, size, expectedOpeningDiameterOverrideMm, componentExpectation, autoPocket);
+                                if (autoPocket && !_machineRepo.CurrentMachine.Busy)
+                                {
+                                    var seed = effectiveThreshold ?? 128;
+                                    // Estimate contrast from the central pocket neighborhood,
+                                    // rather than the full tape/feeder/background histogram.
+                                    var scale = camera.EffectivePixelsPerMM;
+                                    if (!double.IsNaN(scale) && !double.IsInfinity(scale) && scale > 0)
+                                    {
+                                        var radius = (int)Math.Min(Math.Min(size.Width,size.Height)/2.0,
+                                            Math.Ceiling(Math.Max(componentExpectation.LongMm,componentExpectation.ShortMm) * 0.8 * scale));
+                                        if (radius >= 4)
+                                        {
+                                            var roi = new Rectangle(size.Width/2-radius,size.Height/2-radius,2*radius,2*radius);
+                                            using (var region = thresholdSource.GetSubRect(roi))
+                                            using (var regionBinary = new Image<Gray,byte>(roi.Size))
+                                                seed = CvInvoke.Threshold(region,regionBinary,0,255,ThresholdType.Binary | ThresholdType.Otsu);
+                                        }
+                                    }
+                                    effectiveThreshold = _rectangleDetector.FindAutoPocket(new MVImage<IInputOutputArray>(thresholdSource),
+                                        camera,size,componentExpectation,seed);
+                                }
                             }
 
                             // Visualize the very same Otsu binary segmentation
@@ -705,7 +733,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                         CvInvoke.CvtColor(input, display, ColorConversion.Gray2Bgr);
                                     if (!busy) RenderOutput(new MVImage<IInputOutputArray>(display), camera, size);
                                     var mode = effectiveThreshold.HasValue
-                                        ? $"{(profile.AutoThreshold ? "OTSU" : "MANUAL")} {effectiveThreshold.Value:F0}/255 ({effectiveThreshold.Value * 100 / 255:F0}/100)"
+                                        ? $"{(autoPocket ? "AUTO POCKET" : profile.AutoThreshold ? "OTSU" : "MANUAL")} {effectiveThreshold.Value:F0}/255 ({effectiveThreshold.Value * 100 / 255:F0}/100)"
                                         : "PRE-THRESHOLD OFF";
                                     DrawOutlinedCircleText(display,
                                         $"{(profile.ShowOriginalImage ? "RAW" : busy ? "PREPROCESSING" : "CONTOUR INPUT")} | {mode}",

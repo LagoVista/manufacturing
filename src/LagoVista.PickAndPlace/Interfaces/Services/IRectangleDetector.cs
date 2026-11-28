@@ -13,6 +13,9 @@ namespace LagoVista.PickAndPlace.Interfaces.Services
     public interface IRectangleDetector<T> where T : class, IDisposable
     {
         void FindRectangles(IMVImage<T> input, MachineCamera camera, System.Drawing.Size size, ComponentRectangleExpectation componentExpectation = null);
+        // Geometry-only auto threshold for supervised pocket preview.
+        double FindAutoPocket(IMVImage<T> grayscale, MachineCamera camera, System.Drawing.Size size,
+            ComponentRectangleExpectation expectation, double otsu);
         string LatestComponentDiagnostic { get; }
         ObservableCollection<MVLocatedRectangle> FoundRectangles { get; }
         void Reset();

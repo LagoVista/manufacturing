@@ -38,32 +38,14 @@ namespace LagoVista.PickAndPlace.App.MachineVision
         }
 
         private ComponentRectangleExpectation _activeExpectation;
+        private int? _lastPocketThreshold;
         public string LatestComponentDiagnostic { get; private set; }
 
         public void FindRectangles(IMVImage<IInputOutputArray> input, MachineCamera camera, System.Drawing.Size size, ComponentRectangleExpectation componentExpectation = null)
         {
-            _iteration++;
-            if (!ReferenceEquals(_activeExpectation, componentExpectation))
-            {
-                Reset();
-                _activeExpectation = componentExpectation;
-            }
-            LatestComponentDiagnostic = null;
-
+            BeginFrame(componentExpectation);
             var profile = camera.CurrentVisionProfile;
-
-            var bb = CvInvoke.BoundingRectangle(input.Image);
-
-            
-
-            if (profile.UseCannyEdgeDetection)
-            {
-                CvInvoke.Canny(input.Image, _edges, profile.CannyLowThreshold, profile.CannyHighThreshold, profile.CannyApetureSize, profile.CannyGradient);
-            }
-            else
-            {
-                CvInvoke.Threshold(input.Image, _edges, profile.ThresholdEdgeDetection, 255, ThresholdType.Binary);
-            }
+            PrepareEdges(input.Image, camera, componentExpectation);
 
            
             using (var contours = new VectorOfVectorOfPoint())
@@ -87,7 +69,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 int count = contours.Size;
                 if (componentExpectation != null)
                 {
-                    FindComponentRectangle(contours, camera, size, componentExpectation);
+                    var chosen = EvaluateComponentRectangle(contours, camera, size, componentExpectation, out var diagnostic);
+                    PublishComponentRectangle(chosen, camera, size, componentExpectation, diagnostic);
                     return;
                 }
            
@@ -184,8 +167,101 @@ namespace LagoVista.PickAndPlace.App.MachineVision
 
         // Dedicated package-aware selection, sharing the existing contour input.
         // No legacy locator event or motion: this is supervised geometry preview.
-        private void FindComponentRectangle(VectorOfVectorOfPoint contours, MachineCamera camera,
-            System.Drawing.Size size, ComponentRectangleExpectation expectation)
+        private void BeginFrame(ComponentRectangleExpectation expectation)
+        {
+            _iteration++;
+            if (!ReferenceEquals(_activeExpectation, expectation))
+            {
+                Reset();
+                _activeExpectation = expectation;
+            }
+            LatestComponentDiagnostic = null;
+        }
+
+        private void PrepareEdges(IInputOutputArray input, MachineCamera camera, ComponentRectangleExpectation expectation)
+        {
+            var profile = camera.CurrentVisionProfile;
+            if (profile.UseCannyEdgeDetection)
+            {
+                CvInvoke.Canny(input, _edges, profile.CannyLowThreshold, profile.CannyHighThreshold,
+                    profile.CannyApetureSize, profile.CannyGradient);
+                // Repair tiny breaks in the pocket perimeter. Keep the same
+                // dimension and fill gates; never substitute a convex hull.
+                if (expectation?.IsPocket == true)
+                {
+                    var k = camera.EffectivePixelsPerMM >= 80 ? 5 : 3;
+                    using (var kernel = CvInvoke.GetStructuringElement(ElementShape.Rectangle,
+                        new System.Drawing.Size(k,k), new System.Drawing.Point(-1,-1)))
+                    {
+                        CvInvoke.MorphologyEx(_edges, _edges, MorphOp.Close, kernel,
+                            new System.Drawing.Point(-1,-1), 1, BorderType.Constant, new MCvScalar());
+                    }
+                }
+            }
+            else
+                CvInvoke.Threshold(input, _edges, profile.ThresholdEdgeDetection, 255, ThresholdType.Binary);
+        }
+
+        public double FindAutoPocket(IMVImage<IInputOutputArray> grayscale, MachineCamera camera,
+            System.Drawing.Size size, ComponentRectangleExpectation expectation, double otsu)
+        {
+            BeginFrame(expectation);
+            var profile = camera.CurrentVisionProfile;
+            var thresholds = PocketThresholdSearch.Candidates(otsu, profile.PrimaryThreshold * 255 / 100.0, _lastPocketThreshold);
+            using (var binary = new UMat())
+            using (var blurred = new UMat())
+            using (var mask = new UMat(size.Height, size.Width, DepthType.Cv8U, 1))
+            {
+                var applyMask = profile.ApplyMask && profile.Invert;
+                if (applyMask)
+                {
+                    mask.SetTo(new MCvScalar(0));
+                    CvInvoke.Circle(mask, new System.Drawing.Point(size.Width/2,size.Height/2),
+                        Convert.ToInt32(profile.TargetImageRadius * camera.EffectivePixelsPerMM),
+                        new MCvScalar(255),-1,LineType.AntiAlias);
+                }
+                RotatedRect? Evaluate(int threshold, out string diagnostic)
+                {
+                    CvInvoke.Threshold(grayscale.Image, binary, threshold,255,ThresholdType.Binary);
+                    IInputOutputArray input = binary;
+                    if (profile.UseBlurredImage)
+                    {
+                        var k = Math.Max(1, profile.GausianKernellSize);
+                        if (k % 2 == 0) k--;
+                        CvInvoke.GaussianBlur(binary, blurred, new System.Drawing.Size(k,k), profile.GaussianSigma);
+                        input = blurred;
+                    }
+                    if (applyMask) CvInvoke.BitwiseAnd(input,input,input,mask);
+                    PrepareEdges(input,camera,expectation);
+                    using (var contours = new VectorOfVectorOfPoint())
+                    {
+                        // Nested pocket and component edges must both be considered.
+                        CvInvoke.FindContours(_edges,contours,null,RetrType.List,ChainApproxMethod.ChainApproxSimple);
+                        return EvaluateComponentRectangle(contours,camera,size,expectation,out diagnostic);
+                    }
+                }
+                var trials = 0;
+                foreach (var threshold in thresholds)
+                {
+                    trials++;
+                    var candidate = Evaluate(threshold,out var diagnostic);
+                    if (!candidate.HasValue) continue;
+                    _lastPocketThreshold = threshold;
+                    PublishComponentRectangle(candidate,camera,size,expectation,diagnostic);
+                    LatestComponentDiagnostic += $" / T{trials}";
+                    return threshold;
+                }
+                // Keep the displayed edges aligned with the effective threshold.
+                var fallback = (int)Math.Round(Math.Max(1,Math.Min(254,otsu)));
+                Evaluate(fallback,out var failure);
+                _lastPocketThreshold = null;
+                PublishComponentRectangle(null,camera,size,expectation,failure);
+                return fallback;
+            }
+        }
+
+        private RotatedRect? EvaluateComponentRectangle(VectorOfVectorOfPoint contours, MachineCamera camera,
+            System.Drawing.Size size, ComponentRectangleExpectation expectation, out string diagnostic)
         {
             var scale = camera.EffectivePixelsPerMM;
             var profile = camera.CurrentVisionProfile;
@@ -194,9 +270,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             var rectangles = new List<RotatedRect>();
             if (!double.IsFinite(scale) || scale <= 0)
             {
-                Reset();
-                LatestComponentDiagnostic = "INVALID CAMERA SCALE";
-                return;
+                diagnostic = "INVALID CAMERA SCALE";
+                return null;
             }
             for (var i = 0; i < contours.Size; i++)
             {
@@ -219,19 +294,34 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             var selected = expectation.Select(candidates,out var eligible);
             if (!selected.HasValue)
             {
-                FoundRectangles.Clear();
                 var nearest = candidates.OrderBy(c => Math.Abs(Math.Max(c.Width,c.Height)/expectation.LongMm-1) +
                     Math.Abs(Math.Min(c.Width,c.Height)/expectation.ShortMm-1)).FirstOrDefault();
-                if (eligible > 0) LatestComponentDiagnostic = $"AMBIGUOUS {expectation.TargetLabel} / {eligible} MATCHES";
-                else if (nearest == null) LatestComponentDiagnostic = $"NO {expectation.TargetLabel} CONTOUR IN ROI";
+                if (eligible > 0) diagnostic = $"AMBIGUOUS {expectation.TargetLabel} / {eligible} MATCHES";
+                else if (nearest == null) diagnostic = $"NO {expectation.TargetLabel} CONTOUR IN ROI";
                 else
                 {
                     expectation.TryScore(nearest.Width, nearest.Height, nearest.Fill, out _, out var reason);
-                    LatestComponentDiagnostic = $"REJECT {Math.Max(nearest.Width,nearest.Height):F2} x {Math.Min(nearest.Width,nearest.Height):F2} / {reason} / FILL {nearest.Fill:P0}";
+                    diagnostic = $"REJECT {Math.Max(nearest.Width,nearest.Height):F2} x {Math.Min(nearest.Width,nearest.Height):F2} / {reason} / FILL {nearest.Fill:P0}";
                 }
+                return null;
+            }
+            diagnostic = "MATCH";
+            return rectangles[selected.Value];
+        }
+
+        private void PublishComponentRectangle(RotatedRect? candidate, MachineCamera camera,
+            System.Drawing.Size size, ComponentRectangleExpectation expectation, string diagnostic)
+        {
+            if (!candidate.HasValue)
+            {
+                FoundRectangles.Clear();
+                LatestComponentDiagnostic = diagnostic;
                 return;
             }
-            var chosen = rectangles[selected.Value];
+            var scale = camera.EffectivePixelsPerMM;
+            var center = size.Center();
+            var profile = camera.CurrentVisionProfile;
+            var chosen = candidate.Value;
             var previous = FoundRectangles.FirstOrDefault();
             // One sample per frame; clear when the selected contour jumps.
             if (previous == null || previous.Iteration != _iteration-1 ||
@@ -254,6 +344,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
         public void Reset()
         {
             FoundRectangles.Clear();
+            _lastPocketThreshold = null;
         }
     }
 }
