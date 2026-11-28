@@ -37,6 +37,31 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(e.Select(new[]{a,new ComponentRectangleExpectation.Candidate(1,b.X,b.Y,2.3,b.Height,b.Fill)},out _),Is.Null);
         }
         [Test]
+        public void PocketUsesConfiguredDimensionsInsteadOfBody()
+        {
+            var e = ComponentRectangleExpectation.ForPocket("0805",2,1.25,2.6,1.7);
+            Assert.That(e.IsPocket,Is.True);
+            Assert.That(e.IsProvisional,Is.False);
+            Assert.That(e.LongMm,Is.EqualTo(2.6));
+            Assert.That(e.ShortMm,Is.EqualTo(1.7));
+            Assert.That(e.TryScore(2.6,1.7,0.9,out _),Is.True);
+        }
+        [Test]
+        public void MissingPocketDimensionsAreExplicitlyProvisional()
+        {
+            var e = ComponentRectangleExpectation.ForPocket("0805",2.6,1.3,null,null);
+            Assert.That(e.IsProvisional,Is.True);
+            Assert.That(e.LongMm,Is.EqualTo(2.8).Within(.00001));
+            Assert.That(e.ShortMm,Is.EqualTo(1.5).Within(.00001));
+        }
+        [Test]
+        public void ReportsRejectedWidth()
+        {
+            var e = new ComponentRectangleExpectation("0805",2.6,1.3);
+            Assert.That(e.TryScore(2.6,1.8,0.9,out _,out var reason),Is.False);
+            Assert.That(reason,Is.EqualTo("WIDTH"));
+        }
+        [Test]
         public void InvalidPackageCannotSilentlyFallBack()
         {
             Assert.Throws<ArgumentException>(()=>new ComponentRectangleExpectation("bad",0,1));

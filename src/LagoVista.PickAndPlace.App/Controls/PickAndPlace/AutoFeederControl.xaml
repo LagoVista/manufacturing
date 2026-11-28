@@ -153,7 +153,7 @@
                     <StackPanel>
                       <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
                       <WrapPanel>
-                        <TextBlock Text="PART / POCKET DETECTOR" FontSize="13" FontWeight="Bold" Foreground="#A7D6FF" Margin="0,0,12,0"/>
+                        <TextBlock Text="POCKET CALIBRATION DETECTOR" FontSize="13" FontWeight="Bold" Foreground="#A7D6FF" Margin="0,0,12,0"/>
                         <CheckBox Content="Show raw image" Foreground="White" Margin="0,0,12,0" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.ShowOriginalImage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <CheckBox Content="Shape detection" Foreground="White" Margin="0,0,12,0" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.PerformShapeDetection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <CheckBox Content="Find rectangles" Foreground="White" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.FindRectangles, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
@@ -246,8 +246,8 @@
                     <Button Content="Calculate Pickup" Command="{Binding CalculatePickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="{Binding PickupProposalText}" Foreground="#A9D9FF" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,4"/>
                     <Button Content="Go To Proposed Pickup" Command="{Binding GoToProposedPickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <TextBlock Text="03  Part presentation (after tape reference)" FontSize="14" Margin="0,6,0,0"/>
-                    <TextBlock Text="Go to Proposed Pickup to inspect the intended pocket using the part profile. Saving and presence verification are not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <TextBlock Text="03  Pocket calibration (after tape reference)" FontSize="14" Margin="0,6,0,0"/>
+                    <TextBlock Text="Go to Proposed Pickup to detect the pocket outline using package pocket dimensions. POCKET ESTIMATE indicates missing catalog dimensions; preview only. Saving and presence verification are not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                   </StackPanel></Border>
                 </StackPanel>
               </ScrollViewer>

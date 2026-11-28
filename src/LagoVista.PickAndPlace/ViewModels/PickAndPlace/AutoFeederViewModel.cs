@@ -542,7 +542,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (CurrentComponentPackage == null || CurrentComponent?.Id != Current?.Component?.Id)
                 throw new InvalidOperationException("Load the assigned component package before inspecting pickup.");
             var package = CurrentComponentPackage;
-            var expectation = new ComponentRectangleExpectation(package.PackageId, package.Length, package.Width);
+            var expectation = ComponentRectangleExpectation.ForPocket(package.PackageId, package.Length, package.Width,
+                package.TapePocketLength, package.TapePocketWidth);
             profile.FindRectangles = true;
             profile.PerformShapeDetection = true;
             capture.SetComponentRectangleExpectation(expectation);

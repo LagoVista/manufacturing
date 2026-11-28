@@ -11,6 +11,20 @@ namespace LagoVista.PickAndPlace.Models
         public double LongMm { get; }
         public double ShortMm { get; }
         public string PackageId { get; }
+        public bool IsPocket { get; private set; }
+        public bool IsProvisional { get; private set; }
+        public string TargetLabel => IsPocket ? (IsProvisional ? "POCKET ESTIMATE" : "POCKET") : "BODY";
+
+        public static ComponentRectangleExpectation ForPocket(string packageId, double length, double width, double? pocketLength, double? pocketWidth)
+        {
+            var configured = pocketLength.HasValue && pocketWidth.HasValue && Valid(pocketLength.Value) && Valid(pocketWidth.Value);
+            // Preview only: total clearance estimate, not authoritative tape geometry.
+            var result = new ComponentRectangleExpectation(packageId, configured ? pocketLength.Value : length + 0.2,
+                configured ? pocketWidth.Value : width + 0.2);
+            result.IsPocket = true;
+            result.IsProvisional = !configured;
+            return result;
+        }
         public ComponentRectangleExpectation(string packageId, double length, double width)
         {
             if (!Valid(length) || !Valid(width)) throw new ArgumentException("Positive package dimensions required.");
@@ -20,13 +34,20 @@ namespace LagoVista.PickAndPlace.Models
         }
         private static bool Valid(double value) => value > 0 && !double.IsNaN(value) && !double.IsInfinity(value);
         public bool TryScore(double widthMm, double heightMm, double fill, out double score)
+            => TryScore(widthMm, heightMm, fill, out score, out _);
+
+        public bool TryScore(double widthMm, double heightMm, double fill, out double score, out string reason)
         {
             score = double.PositiveInfinity;
-            if (!Valid(widthMm) || !Valid(heightMm) || !Valid(fill) || fill < 0.65 || fill > 1.01) return false;
+            reason = "INVALID GEOMETRY";
+            if (!Valid(widthMm) || !Valid(heightMm) || !Valid(fill)) return false;
+            if (fill < 0.65 || fill > 1.01) { reason = "CONTOUR FILL"; return false; }
             var longError = Math.Abs(Math.Max(widthMm, heightMm) / LongMm - 1);
             var shortError = Math.Abs(Math.Min(widthMm, heightMm) / ShortMm - 1);
-            if (longError > 0.25 || shortError > 0.25) return false;
             score = longError + shortError;
+            if (longError > 0.25) { reason = "LENGTH"; return false; }
+            if (shortError > 0.25) { reason = "WIDTH"; return false; }
+            reason = "MATCH";
             return true;
         }
 
