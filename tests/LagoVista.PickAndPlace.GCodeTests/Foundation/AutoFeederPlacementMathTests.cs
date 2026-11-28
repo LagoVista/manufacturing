@@ -71,6 +71,22 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That((old+measured-rail).Y,Is.EqualTo(nominal.Y));
         }
 
+        [TestCase(FeederRotations.Zero, 96.5, 22.0)]
+        [TestCase(FeederRotations.OneEighty, 103.5, 18.0)]
+        public void TapeHoleApproachUsesV1PocketGeometryAndRailRotation(FeederRotations rotation, double x, double y)
+        {
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(new Point2D<double>(100, 20), rotation, out var hole), Is.True);
+            Assert.That(hole.X, Is.EqualTo(x));
+            Assert.That(hole.Y, Is.EqualTo(y));
+        }
+
+        [Test]
+        public void TapeHoleApproachRejectsUnsupportedRotationAndInvalidPickup()
+        {
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(new Point2D<double>(100, 20), FeederRotations.Ninety, out _), Is.False);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(null, FeederRotations.Zero, out _), Is.False);
+        }
+
         [Test]
         public void OpticalResidualUsesCalibratedScaleAndInvertedImageY()
         {

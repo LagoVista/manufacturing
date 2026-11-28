@@ -54,6 +54,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             RefreshGeometryCommand = CreateCommand(async () => await LoadNominalGeometryAsync(Current, true), () => !PlacementBusy);
             PreviewGeometryCommand = CreateCommand(async () => await PreviewGeometryAsync(), CanNavigateGeometry);
             InspectTapeHoleCommand = CreateCommand(async () => await InspectTapeHoleAsync(), CanNavigateGeometry);
+            GoToTapeHoleCommand = CreateCommand(async () => await NavigateGeometryAsync(GeometryTarget.TapeHole), CanNavigateGeometry);
             TurnOffPreviewLightCommand = CreatedMachineConnectedCommand(() => Machine.TopLightOn = false, () => !PlacementBusy);
             GoToPickLocationCommand = CreatedMachineConnectedCommand(GoToPickLocation, () => Current != null && !_placementRunning && !_saving);
 
@@ -304,7 +305,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // Geometry diagnostics deliberately use the same production origin and
         // offset functions as calibration/pickup. No motion on selection.
-        private enum GeometryTarget { RailReference, SlotOrigin, Fiducial, Pickup }
+        private enum GeometryTarget { RailReference, SlotOrigin, Fiducial, Pickup, TapeHole }
 
         private static string FormatGeometry(Point2D<double> point) =>
             BoardRigidTransform.Valid(point) ? $"X {point.X:F3}   Y {point.Y:F3}" : "Unavailable";
@@ -362,6 +363,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public string GeometryPickupLabel => UseCalculatedGeometry ? "Calculated pickup" : "Calibrated pickup";
         public string GeometryFiducial => FormatGeometry(GeometryPoint(GeometryTarget.Fiducial));
         public string GeometryPickup => FormatGeometry(GeometryPoint(GeometryTarget.Pickup));
+        public string GeometryTapeHole => FormatGeometry(GeometryPoint(GeometryTarget.TapeHole));
         private bool TryNominalLandmark(out Point2D<double> offset)
         {
             offset = null;
@@ -455,6 +457,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             RaisePropertyChanged(nameof(HasRailReferenceCandidate));
             RaisePropertyChanged(nameof(GeometryFiducial));
             RaisePropertyChanged(nameof(GeometryPickup));
+            RaisePropertyChanged(nameof(GeometryTapeHole));
             RaisePropertyChanged(nameof(GeometryFiducialOffset));
             RaisePropertyChanged(nameof(GeometryPickOffset));
             RaisePropertyChanged(nameof(GeometryPreflight));
@@ -474,6 +477,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         : InvokeResult<Point2D<double>>.FromError("Rail reference unavailable.");
                 case GeometryTarget.SlotOrigin: return GetCurrentFeederOrigin();
                 case GeometryTarget.Fiducial: return UseCalculatedGeometry ? FindNominalGeometry(false) : FindFeederFiducial();
+                case GeometryTarget.TapeHole:
+                    var pickup = GeometryPoint(GeometryTarget.Pickup);
+                    var rotation = GetRail()?.Rotation?.Value;
+                    return pickup.Successful && rotation.HasValue &&
+                        AutoFeederPlacementMath.TryTapeHoleApproach(pickup.Result, rotation.Value, out var hole)
+                        ? InvokeResult<Point2D<double>>.Create(hole)
+                        : InvokeResult<Point2D<double>>.FromError("Tape-hole approach unavailable for this rail or pickup.");
                 default: return UseCalculatedGeometry ? FindNominalGeometry(true) : FindPickLocation();
             }
         }
@@ -567,6 +577,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     throw new InvalidOperationException("Position camera unavailable.");
                 if (target == GeometryTarget.Pickup)
                     ActivatePickupVision(machine);
+                else if (target == GeometryTarget.TapeHole)
+                    ActivateTapeHoleVision(machine);
                 else
                     machine.SetVisionProfile(CameraTypes.Position, target == GeometryTarget.Fiducial
                         ? VisionProfile.VisionProfile_FeederLandmark : VisionProfile.VisionProfile_Defauilt);
@@ -599,6 +611,25 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             finally { _placementRunning = false; NotifyGeometryChanged(); RaiseCanExecuteChanged(); }
         }
 
+        private void ActivateTapeHoleVision(IMachine machine)
+        {
+            var capture = machine.PositionImageCaptureService;
+            var color = PickupTapeColor();
+            var key = color == TapeColors.Black ? VisionProfile.VisionProfile_TapeHoleBlackTape :
+                color == TapeColors.Clear ? VisionProfile.VisionProfile_TapeHoleClearTape :
+                VisionProfile.VisionProfile_TapeHoleWhiteTape;
+            machine.SetVisionProfile(CameraTypes.Position, key);
+            var profile = capture.Camera.CurrentVisionProfile;
+            if (profile?.Key != key)
+                throw new InvalidOperationException("Tape-hole profile unavailable: " + key);
+            profile.FindCircles = true;
+            profile.FindRectangles = false;
+            profile.PerformShapeDetection = true;
+            profile.ApplyThreshold = true;
+            capture.ResetDetections();
+            RaisePropertyChanged(nameof(ActiveVisionProfileSummary));
+        }
+
         // Inspection only: the operator selects the physical sprocket hole.
         // No feeder advance, camera move, or calibration persistence is allowed here.
         private async Task InspectTapeHoleAsync()
@@ -615,19 +646,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (capture?.Camera?.CameraType?.Value != CameraTypes.Position ||
                     machine.CurrentMachineToolHead != null)
                     throw new InvalidOperationException("Navigate to the pickup with the position camera first.");
-                var color = PickupTapeColor();
-                var key = color == TapeColors.Black ? VisionProfile.VisionProfile_TapeHoleBlackTape :
-                    color == TapeColors.Clear ? VisionProfile.VisionProfile_TapeHoleClearTape :
-                    VisionProfile.VisionProfile_TapeHoleWhiteTape;
-                machine.SetVisionProfile(CameraTypes.Position, key);
-                var profile = capture.Camera.CurrentVisionProfile;
-                if (profile?.Key != key)
-                    throw new InvalidOperationException("Tape-hole profile unavailable: " + key);
-                profile.FindCircles = true;
-                profile.FindRectangles = false;
-                profile.PerformShapeDetection = true;
-                profile.ApplyThreshold = true;
-                capture.ResetDetections();
+                ActivateTapeHoleVision(machine);
                 var ready = await capture.EnsureCaptureReadyAsync();
                 if (!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
                 await WaitGeometryIdleAsync(machine, feeder);
@@ -673,6 +692,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public RelayCommand RefreshGeometryCommand { get; }
         public RelayCommand PreviewGeometryCommand { get; }
         public RelayCommand InspectTapeHoleCommand { get; }
+        public RelayCommand GoToTapeHoleCommand { get; }
         public RelayCommand TurnOffPreviewLightCommand { get; }
 
         public async void GoToFeederFiducial()

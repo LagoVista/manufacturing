@@ -62,6 +62,7 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         RelayCommand RefreshGeometryCommand { get; }
         RelayCommand PreviewGeometryCommand { get; }
         RelayCommand InspectTapeHoleCommand { get; }
+        RelayCommand GoToTapeHoleCommand { get; }
         RelayCommand TurnOffPreviewLightCommand { get; }
     }
 }

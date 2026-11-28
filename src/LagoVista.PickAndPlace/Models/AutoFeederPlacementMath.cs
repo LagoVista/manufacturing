@@ -36,6 +36,22 @@ namespace LagoVista.PickAndPlace.Models
             return true;
         }
 
+        // V1: 0805 on standard 8 mm tape, with the sprocket row left of
+        // the pocket on the front (zero-rotation) rail. Choose the hole
+        // toward machine +Y, then rotate both offsets for the rear rail.
+        // This is an approach estimate, not a measured tape reference.
+        public static bool TryTapeHoleApproach(Point2D<double> pickup, FeederRotations rotation,
+            out Point2D<double> hole)
+        {
+            hole = null;
+            if (!BoardRigidTransform.Valid(pickup) ||
+                (rotation != FeederRotations.Zero && rotation != FeederRotations.OneEighty))
+                return false;
+            var sign = rotation == FeederRotations.Zero ? 1 : -1;
+            hole = new Point2D<double>(pickup.X - sign * 3.5, pickup.Y + sign * 2.0);
+            return BoardRigidTransform.Valid(hole);
+        }
+
         public static bool TryBackfillFirstSlot(Point2D<double> oldOrigin, Point2D<double> measuredOffset,
             Point2D<double> nominalOffset, int slot, int firstSlot, Point2D<double> workArea, out Point2D<double> origin)
         {
