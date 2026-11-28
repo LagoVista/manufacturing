@@ -29,6 +29,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
 
         public string LatestNozzleRejection { get; private set; }
         public string LatestBoardFiducialDiagnostic { get; private set; }
+        public string LatestTapeHoleDiagnostic { get; private set; }
         public string LatestFeederLandmarkDiagnostic { get; private set; } = "No feeder-landmark frame processed.";
         public string LatestCalibrationDiscDiagnostic { get; private set; } =
             "No calibration-disc frame processed yet.";
@@ -44,6 +45,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             _iteration++;
             LatestNozzleRejection = null;
             LatestBoardFiducialDiagnostic = null;
+            LatestTapeHoleDiagnostic = null;
 
             var profile = camera.CurrentVisionProfile;
             var center = size.Center();
@@ -75,6 +77,10 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 profile.Key == VisionProfile.VisionProfile_FeederLandmark;
             var autoAdditional = camera.CameraType?.Value == CameraTypes.Position &&
                 CircleAutoThresholdProfiles.IsAdditional(profile.Key) && profile.AutoThreshold;
+            var tapeHole = profile.Key == VisionProfile.VisionProfile_TapeHole ||
+                profile.Key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
+                profile.Key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+                profile.Key == VisionProfile.VisionProfile_TapeHoleClearTape;
             var uniqueFiducial = boardFiducial || feederFiducial || feederLandmark || autoAdditional;
             if (feederLandmark != _feederLandmark)
             {
@@ -169,6 +175,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                     size.Width, size.Height, search.Center.X, search.Center.Y, search.Radius) &&
                     (!autoAdditional || (feederFiducial && !profile.ApplyMask) || search.WithinRadius(circle))
                 : search.WithinRadius(circle)).ToArray();
+            if (tapeHole)
+                LatestTapeHoleDiagnostic = $"HOUGH {circles.Length} / ROI {candidates.Length}";
             if (uniqueFiducial)
             {
                 if (!autoKnownLocation && !feederLandmark)
@@ -191,6 +199,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 // eligible physical target and consecutive frames of the same track.
                 if (candidates.Length != 1)
                 {
+                    if (tapeHole)
+                        LatestTapeHoleDiagnostic += candidates.Length == 0 ? " / NO TARGET" : " / AMBIGUOUS";
                     _foundCircles.Clear();
                     if (autoAdditional) _autoCircleGate.Reset();
                     return;
@@ -198,10 +208,16 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 if (autoAdditional &&
                     !_autoCircleGate.ObserveCircle(candidates[0].Center.X, candidates[0].Center.Y,
                         candidates[0].Radius * 2, camera.EffectivePixelsPerMM))
+                {
+                    if (tapeHole) LatestTapeHoleDiagnostic += " / GEOMETRY RESET";
                     _foundCircles.Clear();
+                }
                 if (_foundCircles.Any(track => track.Iteration != _iteration - 1) ||
                     (_foundCircles.Count > 0 && _foundCircles.FindPrevious(candidates[0], 10) == null))
+                {
+                    if (tapeHole) LatestTapeHoleDiagnostic += " / TRACK RESET";
                     _foundCircles.Clear();
+                }
             }
 
             foreach (var circle in candidates)
@@ -448,6 +464,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             FoundCircle = null;
             LatestNozzleRejection = null;
             LatestBoardFiducialDiagnostic = null;
+            LatestTapeHoleDiagnostic = null;
             LatestCalibrationDiscDiagnostic = "No calibration-disc frame processed since reset.";
         }
     }

@@ -970,8 +970,18 @@ namespace LagoVista.PickAndPlace.App.Services
                         ? $"AUTO OTSU {threshold.Value:F0}/255 ({threshold.Value * 100 / 255:F1}/100)"
                         : "AUTO OTSU UNAVAILABLE";
                     DrawFeederCornerLabel(display, size, label, 0, new MCvScalar(255, 255, 255));
-                    DrawFeederCornerLabel(display, size, $"{status} / CONTRAST {separation:F0}", 1,
+                    var tapeHole = p.Key == VisionProfile.VisionProfile_TapeHole ||
+                        p.Key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
+                        p.Key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+                        p.Key == VisionProfile.VisionProfile_TapeHoleClearTape;
+                    var statusText = tapeHole
+                        ? $"{(status.StartsWith("STABLE ") ? "STABLE" : status.StartsWith("ACQUIRING") ? "ACQUIRING" : status.StartsWith("NO UNIQUE") ? "NO LOCK" : status)} / C {separation:F0}"
+                        : $"{status} / CONTRAST {separation:F0}";
+                    DrawFeederCornerLabel(display, size, statusText, 1,
                         status.StartsWith("STABLE ") ? new MCvScalar(0, 255, 0) : new MCvScalar(0, 255, 255));
+                    if (tapeHole && valid && !_machineRepo.CurrentMachine.Busy && p.PerformShapeDetection && p.FindCircles)
+                        DrawFeederCornerLabel(display, size, _circleDetector.LatestTapeHoleDiagnostic ?? "NO CIRCLE DIAGNOSTIC",
+                            2, new MCvScalar(255, 255, 255));
                     if (boardFiducial && valid)
                         DrawFeederCornerLabel(display, size,
                             _circleDetector.LatestBoardFiducialDiagnostic ?? $"ROI {boardSamplingRadius * 2}px",
