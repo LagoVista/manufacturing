@@ -26,6 +26,7 @@ Keep this pragmatic: reuse existing models, APIs, WPF tools, vision profiles and
 | [T008](T008.md) | Part inspection calibration (bottom camera) | Planned |
 | [T009](T009.md) | Part on board calibration | Planned |
 | [T010](T010.md) | AI job preparation | Planned |
+| [T011](T011.md) | Unified vision configuration and algorithm settings | Planned |
 
 Begin with T001. T003 and T004 can be discussed or implemented independently when agreed. Dependencies in individual tasks are proposed physical acceptance gates, not a requirement to serialize all engineering work. Confirm tolerances with the operator rather than inventing precision requirements.
 
