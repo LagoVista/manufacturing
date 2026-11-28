@@ -42,14 +42,36 @@ namespace LagoVista.PickAndPlace.Models
             double minimumCenterRadiusMm,double maximumCenterRadiusMm, out string diagnostic,
             double? centerDiameterMm=null, double? sideDiameterMm=null,double? centerToSideSpacingMm=null)
         {
-            if (dots==null || dots.Count<3 || dots.Count>64 || !Finite(x) || !Finite(y) ||
-                !Positive(radius) || !Positive(scale) || !Positive(minimumCenterRadiusMm) ||
-                !Positive(maximumCenterRadiusMm) || maximumCenterRadiusMm<=minimumCenterRadiusMm)
+            if (dots == null)
             {
-                diagnostic = "INVALID INPUT / SCALE / SEARCH RADIUS";
+                diagnostic = "INVALID INPUT: NO CONTOUR COLLECTION";
+                return null;
+            }
+            if (dots.Count < 3)
+            {
+                diagnostic = $"INSUFFICIENT ROUND CONTOURS: {dots.Count}/3";
+                return null;
+            }
+            // Real feeder frames can contain dozens of other round PCB features.
+            // The former 64-contour guard rejected those frames before pattern matching.
+            if (dots.Count > 256)
+            {
+                diagnostic = $"TOO MANY ROUND CONTOURS: {dots.Count}/256";
+                return null;
+            }
+            if (!Finite(x) || !Finite(y) || !Positive(radius) || !Positive(scale) ||
+                !Positive(minimumCenterRadiusMm) || !Positive(maximumCenterRadiusMm) ||
+                maximumCenterRadiusMm <= minimumCenterRadiusMm)
+            {
+                diagnostic = $"INVALID GEOMETRY: center=({x:F1},{y:F1}) ROI={radius:F1}px scale={scale:F2}px/mm center-radius={minimumCenterRadiusMm:F2}-{maximumCenterRadiusMm:F2}mm";
                 return null;
             }
             var valid=dots.Where(p=>p!=null && Finite(p.X) && Finite(p.Y) && Positive(p.Radius)).ToArray();
+            if (valid.Length < 3)
+            {
+                diagnostic = $"INSUFFICIENT VALID ROUND CONTOURS: {valid.Length}/3";
+                return null;
+            }
             var centerCandidates = 0;
             var ratioCandidates = 0;
             var alignedCandidates = 0;
@@ -84,8 +106,8 @@ namespace LagoVista.PickAndPlace.Models
                 }
             }
             diagnostic = result != null
-                ? $"UNIQUE TRIPLET: {valid.Length} round contours / {alignedCandidates} match"
-                : $"NO TRIPLET: {valid.Length} round contours; centers {centerCandidates}; size-ratio pairs {ratioCandidates}; aligned {alignedCandidates}";
+                ? $"UNIQUE TRIPLET: {valid.Length} round candidates / {alignedCandidates} match"
+                : $"NO TRIPLET: {valid.Length} round candidates; centers {centerCandidates}; size-ratio {ratioCandidates}; aligned {alignedCandidates}";
             return result;
         }
     }

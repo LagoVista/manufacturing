@@ -276,7 +276,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 camera.EffectivePixelsPerMM,profile.HoughCirclesMinRadius,profile.HoughCirclesMaxRadius,
                 out diagnostic, profile.FeederLandmarkCenterDotDiameterMm,profile.FeederLandmarkSideDotDiameterMm,
                 profile.FeederLandmarkCenterToSideSpacingMm);
-            diagnostic = $"ROI R={search.Radius:F0}px; {contourCount} contours; {diagnostic}";
+            diagnostic = $"ROI {search.Radius:F0}px; {contourCount} contours / {dots.Count} round; {diagnostic}";
             return center==null ? (CircleF?)null : new CircleF(
                 new System.Drawing.PointF((float)center.X,(float)center.Y),(float)center.Radius);
         }

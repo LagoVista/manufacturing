@@ -15,6 +15,21 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(FeederLandmarkGeometry.Find(dots,100,100,80,20,.2,3,out var diagnostic),Is.SameAs(mid));
             Assert.That(diagnostic,Does.Contain("UNIQUE TRIPLET"));
         }
+        [Test] public void AcceptsLandmarkWhenFrameContainsMoreThanSixtyFourRoundDistractors()
+        {
+            var dots = new System.Collections.Generic.List<FeederLandmarkGeometry.Dot>
+            {
+                D(50,100,5), D(100,100,10), D(150,100,5)
+            };
+            for (var i = 0; i < 70; i++)
+                dots.Add(D(300 + i * 3, 300 + (i % 4) * 3, 0.5));
+            Assert.That(dots.Count, Is.EqualTo(73));
+            Assert.That(FeederLandmarkGeometry.Find(dots,100,100,80,20,.2,3,out var diagnostic),
+                Is.Not.Null);
+            Assert.That(diagnostic, Does.Contain("UNIQUE TRIPLET"));
+            Assert.That(diagnostic, Does.Contain("73 round candidates"));
+        }
+
         [Test] public void RejectsMissingSideAndEqualDiameters()
         {
             Assert.That(FeederLandmarkGeometry.Find(new[]{D(50,100,5),D(100,100,10)},100,100,80,20,.2,3),Is.Null);

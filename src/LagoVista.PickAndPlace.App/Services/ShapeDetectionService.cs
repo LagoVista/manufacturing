@@ -225,7 +225,8 @@ namespace LagoVista.PickAndPlace.App.Services
             }
             if (stagingHole && camera.CurrentVisionProfile.FindCircles)
                 DrawStagingHoleMeasurements(img, camera, size);
-            else if (camera.CurrentVisionProfile.FindCircles)
+            else if (camera.CurrentVisionProfile.FindCircles &&
+                camera.CurrentVisionProfile.Key != VisionProfile.VisionProfile_FeederLandmark)
             {
                 // Render all candidate measurements at a fixed top position.
                 // Draw text after candidate markers so no crosshair covers it.
@@ -777,11 +778,47 @@ namespace LagoVista.PickAndPlace.App.Services
                     var searchRadius = (int)Math.Round(p.TargetImageRadius * scale);
                     var searchCenter = new Point(size.Width / 2, size.Height / 2);
                     CvInvoke.Circle(display, searchCenter, searchRadius, new MCvScalar(0,255,255), 2, LineType.AntiAlias);
-                    DrawFeederCornerLabel(display,size,$"PROFILE {p.Name} | {scale:F1} PX/MM | {(p.AutoThreshold ? "OTSU" : $"MANUAL {p.PrimaryThreshold:F0}")}",0,new MCvScalar(255,255,255),true);
-                    DrawFeederCornerLabel(display,size,$"{status} | {threshold:F0}/255 | R={searchRadius}px",1,status.StartsWith("STABLE") ? new MCvScalar(0,255,0) : new MCvScalar(0,255,255));
-                    DrawFeederCornerLabel(display,size,_circleDetector.LatestFeederLandmarkDiagnostic,2,new MCvScalar(255,255,255));
+                    DrawFeederLandmarkDiagnostics(display, size, p, scale, threshold,
+                        _circleDetector.LatestFeederLandmarkDiagnostic,
+                        _circleDetector.FoundCircles.FirstOrDefault(), status);
                     return display.Clone();
                 }
+            }
+        }
+
+        private static void DrawFeederLandmarkDiagnostics(Image<Bgr, byte> image, Size size,
+            VisionProfile profile, double scale, double threshold, string diagnostic,
+            MVLocatedCircle tracked, string state)
+        {
+            if (size.Width < 260 || size.Height < 80) return;
+            const double font = 0.82;
+            const int lineHeight = 27;
+            const int left = 14;
+            var panelWidth = Math.Min(size.Width - 12, 1450);
+            var panelHeight = tracked == null ? 88 : 115;
+            CvInvoke.Rectangle(image, new Rectangle(6, 6, panelWidth, panelHeight),
+                new MCvScalar(10, 16, 25), -1);
+            var mode = profile.AutoThreshold ? $"OTSU {threshold:F0}/255" :
+                $"MANUAL {profile.PrimaryThreshold:F0}/100";
+            DrawOutlinedCircleText(image,
+                $"FEEDER LANDMARK | {scale:F1} px/mm | {mode}",
+                new Point(left, 29), font, 1, new MCvScalar(255,255,255));
+            var stateColor = state.StartsWith("STABLE", StringComparison.Ordinal)
+                ? new MCvScalar(0,255,0) : new MCvScalar(0,220,255);
+            DrawOutlinedCircleText(image, state,
+                new Point(left, 29 + lineHeight), font, 1, stateColor);
+            DrawOutlinedCircleText(image, diagnostic ?? "No detector diagnostic yet.",
+                new Point(left, 29 + lineHeight * 2), font, 1, new MCvScalar(255,255,255));
+            if (tracked != null && scale > 0)
+            {
+                var x = tracked.OffsetPixels.X / scale;
+                var y = -tracked.OffsetPixels.Y / scale;
+                var jitter = tracked.PositionSpreadMM.HasValue
+                    ? tracked.PositionSpreadMM.Value.ToString("F2") : "--";
+                var measurement = $"CENTER X {x:+0.00;-0.00;0.00} Y {y:+0.00;-0.00;0.00} mm | JITTER {jitter} mm | FRAMES {tracked.FoundCount}";
+                DrawOutlinedCircleText(image, measurement,
+                    new Point(left, 29 + lineHeight * 3), font, 1,
+                    tracked.PositionStable ? new MCvScalar(0,255,0) : new MCvScalar(0,220,255));
             }
         }
 
