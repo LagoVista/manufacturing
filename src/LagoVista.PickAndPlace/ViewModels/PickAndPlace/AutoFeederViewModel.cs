@@ -592,13 +592,16 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var feeder=Current;
             if(!HasSavedTapeGeometry(feeder))
             {
-                PlacementStatus="No applicable saved tape calibration. Run Calibrate Feeder.";
+                PlacementStatus="No applicable saved tape calibration.";
+                if(!teachOccupied.HasValue && CanCalibratePlacement())
+                    await CalibrateFeederV1Async();
+                else
+                    PlacementStatus+=" Unlock settings and run Calibrate Feeder.";
                 return;
             }
             var clock=System.Diagnostics.Stopwatch.StartNew();
             var generation=Volatile.Read(ref _placementGeneration);
             var package=CurrentComponentPackage;
-            var capture=machine.PositionImageCaptureService;
             var landmark=FindFeederFiducial();
             var pickup=FindPickLocation();
             if(!landmark.Successful || !pickup.Successful || package==null) return;
@@ -646,6 +649,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         PlacementStatus=$"Tape and pocket geometry verified | {PresenceSummary(_verifiedPresence)} | {clock.Elapsed.TotalSeconds:F1}s";
                 }
             }
+            catch(PocketGeometryMismatchException ex)
+            {
+                recalibrate=true;
+                PlacementStatus=ex.Message;
+            }
             catch(Exception ex)
             {
                 PlacementStatus="Validation stopped: "+ex.Message;
@@ -659,8 +667,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 _placementRunning=false;
                 RaiseCanExecuteChanged();
             }
-            if(recalibrate && !teachOccupied.HasValue && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current) && CanCalibratePlacement())
-                await CalibrateFeederV1Async();
+            if(recalibrate && !teachOccupied.HasValue)
+            {
+                if(ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current) &&
+                    generation==Volatile.Read(ref _placementGeneration) && CanCalibratePlacement())
+                    await CalibrateFeederV1Async();
+                else
+                    PlacementStatus+=" Calibration requires the original feeder and unlocked settings.";
+            }
         }
 
         private async Task CalibratePickupAsync(bool saveVerified=false)
@@ -948,6 +962,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // First supervised use of shared pocket geometry. One bounded correction,
         // followed by independent verification; never saves offsets or picks parts.
+        private sealed class PocketGeometryMismatchException : Exception
+        {
+            public PocketGeometryMismatchException(string message) : base(message) { }
+        }
+
         private async Task CenterPocketAsync(bool inSequence=false, Action sequenceCheck=null, bool validateOnly=false)
         {
             if (!inSequence && (!CanNavigateGeometry() || !ProposedPickupValid())) return;
@@ -1073,6 +1092,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 }
                                 if(samples.Count<3) await Task.Delay(40);
                             }
+                            Check(); light.ThrowIfInvalid();
+                            var finalPosition=await machine.GetCurrentLocationAsync(5000);
+                            Check(); light.ThrowIfInvalid();
+                            if(!finalPosition.Successful || machine.Busy ||
+                                BoardRigidTransform.Distance(finalPosition.Result,after.Result)>0.02 ||
+                                _verifiedPresenceContext!=PresenceContext(machine,feeder))
+                                throw new InvalidOperationException("Machine or vision context changed during presence sampling.");
                             if(samples.Count==3 && samples.All(a=>samples.All(b=>TapePocketPresence.Distance(a,b)<=0.045)))
                             {
                                 _verifiedAppearance=Enumerable.Range(0,TapePocketPresence.FeatureCount).Select(i=>samples.Average(a=>a[i])).ToArray();
@@ -1087,7 +1113,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. {PresenceSummary(_verifiedPresence)}.";
                             break;
                         }
-                        if(validateOnly) throw new InvalidOperationException($"Pocket outside validation tolerance ({residual:F3} mm); recalibrate.");
+                        if(validateOnly) throw new PocketGeometryMismatchException($"Pocket outside validation tolerance ({residual:F3} mm); recalibration required.");
                         if(attempt!=0)
                             throw new InvalidOperationException($"Pocket residual {residual:F3} mm after correction; inspect before retry.");
                         Check(); light.ThrowIfInvalid();
