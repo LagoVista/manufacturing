@@ -47,18 +47,18 @@
                 <StackPanel>
                   <TextBlock Text="MACHINE PREPARATION / AUTOMATIC FEEDERS" Foreground="#A7D6FF" FontSize="12" FontWeight="Bold"/>
                   <TextBlock Text="Automatic Feeder Workbench" FontSize="26" FontWeight="SemiBold" Margin="0,3"/>
-                  <TextBlock Text="Select a feeder, verify its calculated position, then calibrate the physical landmark and pickup." Foreground="#D0DEEB" TextWrapping="Wrap"/>
+                  <TextBlock Text="Select a feeder. Calibrate on setup; validate before pickup." Foreground="#D0DEEB" TextWrapping="Wrap"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                   <Button Content="Discover Feeders" Command="{Binding PhotonFeederViewModel.DiscoverFeedersCommand}">
                     <Button.Style><Style TargetType="Button" BasedOn="{StaticResource WorkbenchButton}"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></Button.Style>
                   </Button>
-                  <Button Content="Refresh Geometry" Command="{Binding RefreshGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <CheckBox x:Name="ShowAdvanced" Content="Advanced" IsChecked="False" Foreground="White" FontSize="14" VerticalAlignment="Center" Margin="10,0,0,0"/>
                 </StackPanel>
               </Grid>
             </Border>
             <Grid Grid.Row="1">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="*"/><ColumnDefinition Width="320"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="340"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <Border Background="#202B38" CornerRadius="8" Padding="10" Margin="0,0,10,0">
                 <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <StackPanel Margin="0,0,0,8"><TextBlock Text="CONFIGURED FEEDERS" FontSize="12" Foreground="#A7D6FF" FontWeight="Bold"/><TextBlock Text="{Binding Feeders.Count, StringFormat='{}{0} feeders'}" FontSize="22" FontWeight="SemiBold" Margin="0,3"/></StackPanel>
@@ -69,7 +69,7 @@
                     <ListBox.ItemTemplate><DataTemplate>
                       <Grid TextElement.Foreground="White"><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <Border Background="#172637" CornerRadius="5" Padding="5" Margin="0,0,9,0" VerticalAlignment="Center"><TextBlock Text="{Binding Slot}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"/></Border>
-                        <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Component.Text}" Foreground="#C9D9E9" FontSize="13" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding PartCount, StringFormat='{}{0} parts'}" FontSize="12" Foreground="#AEC5DB"/>
+                        <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Component.Text}" Foreground="#C9D9E9" FontSize="13" TextWrapping="Wrap" ToolTip="{Binding Component.Text}"/><TextBlock Text="{Binding PartCount, StringFormat='{}{0} parts'}" FontSize="12" Foreground="#AEC5DB"/>
                           <TextBlock FontSize="12" FontWeight="SemiBold" Margin="0,3,0,0">
                             <TextBlock.Text><MultiBinding Converter="{StaticResource FeederDiscoveryStatusConverter}">
                               <Binding/><Binding RelativeSource="{RelativeSource AncestorType=ListBox}" Path="DataContext.PhotonFeederViewModel"/>
@@ -90,15 +90,38 @@
                       </Grid>
                     </DataTemplate></ListBox.ItemTemplate>
                   </ListBox>
-                  <StackPanel Grid.Row="2" Margin="0,8,0,0"><TextBlock Text="{Binding PhotonFeederViewModel.DiscoveredFeeders.Count, StringFormat='{}{0} responding in latest scan'}" Foreground="#C3D7E9" TextWrapping="Wrap" FontSize="13"/><TextBlock Text="{Binding PhotonFeederViewModel.Status}" Foreground="White" FontSize="13" TextWrapping="Wrap"/></StackPanel>
+                  <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                    <TextBlock Text="{Binding PhotonFeederViewModel.DiscoveredFeeders.Count, StringFormat='{}{0} responding in latest scan'}" Foreground="#C3D7E9" TextWrapping="Wrap" FontSize="12" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <TextBlock Text="{Binding PhotonFeederViewModel.Status}" Foreground="White" FontSize="12" TextWrapping="Wrap" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <Border Style="{StaticResource GeometryCard}" Margin="0,4,0,0">
+                      <StackPanel>
+                        <TextBlock Text="SELECTED FEEDER" FontSize="12" Foreground="#A7D6FF" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding Current.Name, TargetNullValue='Select a feeder', FallbackValue='Select a feeder'}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,8"/>
+                        <CheckBox Content="Session only (no cloud saves)" IsChecked="{Binding SessionOnlyCalibration, Mode=TwoWay}" Foreground="#E2EDF8" Margin="0,0,0,7" ToolTip="Uses the existing landmark. Measurements stay in memory until the feeder changes or the app closes. Uncheck only after updating the cloud models.">
+                          <CheckBox.Style><Style TargetType="CheckBox"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></CheckBox.Style>
+                        </CheckBox>
+                        <Button Content="Calibrate Feeder" Command="{Binding CalibrateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,3" MinHeight="40" ToolTip="Measure the feeder and pickup geometry. Session mode reuses the saved landmark; persistent mode also saves the landmark and pickup."/>
+                        <TextBlock Text="Use on setup or after geometry changes." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,3" MinHeight="40" ToolTip="Check tape position and component presence; recalibrate when a verified geometry mismatch requires it."/>
+                        <TextBlock Text="Routine tape and part check. No automatic advance." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                        <Expander Header="Presence setup (one time)" IsExpanded="False" Foreground="#A9D9FF" Margin="0,10,0,0">
+                          <StackPanel Margin="0,5,0,0">
+                            <TextBlock Text="After calibration, present a known occupied or empty pocket before teaching its appearance." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <Button Content="Teach Occupied Pocket" Command="{Binding TeachOccupiedCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                            <Button Content="Teach Empty Pocket" Command="{Binding TeachEmptyCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                          </StackPanel>
+                        </Expander>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
                 </Grid>
               </Border>
               <Grid Grid.Column="1" Margin="0,0,10,0">
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="120"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Border Background="#263342" CornerRadius="8" Padding="12" Margin="0,0,0,8">
                   <StackPanel><TextBlock Text="{Binding Current.Name, TargetNullValue='Select a feeder', FallbackValue='Select a feeder'}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding Current.Slot, StringFormat='Slot {0}'}" FontSize="15" Foreground="#A7D6FF"/>
-                    <TextBlock Text="{Binding Current.FeederId, StringFormat='Photon ID: {0}'}" FontFamily="Consolas" FontSize="14" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Current.FeederId, StringFormat='Photon ID: {0}'}" FontFamily="Consolas" FontSize="14" TextWrapping="Wrap" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     <TextBlock Text="{Binding ConfiguredFeederStatus}" Foreground="White" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Border>
@@ -107,13 +130,16 @@
                 </Border>
                 <StackPanel Grid.Row="2" Margin="0,8,0,8">
                   <WrapPanel>
-                    <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
+                    <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     <Button Content="Light OFF" Command="{Binding TurnOffPreviewLightCommand}" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}" Foreground="#D6E4F2" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
-                    <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </WrapPanel>
+                  <StackPanel Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,5,0,0">
+                    <WrapPanel>
+                      <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
+                      <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
+                    </WrapPanel>
                   <Border Background="#263342" CornerRadius="5" Padding="8" Margin="0,4,0,4">
                     <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
                       <Style.Triggers>
@@ -182,17 +208,19 @@
                     </StackPanel>
                   </Border>
                   <TextBlock Text="{Binding Machine.PositionImageCaptureService.CaptureDiagnostics}" Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                  </StackPanel>
                 </StackPanel>
-                <Border Grid.Row="3" Background="#101721" CornerRadius="6" Padding="8">
+                <Border Grid.Row="3" Background="#101721" CornerRadius="6" Padding="8" Height="120" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}">
                   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <TextBlock Text="ACTIVITY / EVIDENCE (LATEST FIRST)" Foreground="#A7D6FF" FontSize="12" FontWeight="Bold"/>
                     <ListBox Grid.Row="1" ItemsSource="{Binding PlacementMessages}" Background="#101721" Foreground="White" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"><ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="White" TextWrapping="Wrap" FontSize="13"/></DataTemplate></ListBox.ItemTemplate></ListBox>
                   </Grid>
                 </Border>
               </Grid>
-              <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ScrollViewer Grid.Column="2" Width="340" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                   <TextBlock Text="GEOMETRY DIAGNOSTICS" FontSize="12" Foreground="#A7D6FF" FontWeight="Bold"/>
+                  <Button Content="Refresh Geometry" Command="{Binding RefreshGeometryCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,5,0,4"/>
                   <TextBlock Text="{Binding GeometryRailSummary}" Foreground="White" FontSize="15" TextWrapping="Wrap" Margin="0,5,0,10"/>
                   <CheckBox Content="Calculated (template geometry)" IsChecked="{Binding UseCalculatedGeometry, Mode=TwoWay}" Foreground="White" FontSize="15" Margin="0,0,0,4">
                     <CheckBox.Style><Style TargetType="CheckBox"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></CheckBox.Style>
@@ -237,13 +265,6 @@
                     <Button Content="Save Feeder Offset" Command="{Binding SavePlacementCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="{Binding RailReferenceCandidateText}" FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,8,0,4"/>
                     <Button Content="Save Rail Reference" Command="{Binding SaveRailReferenceCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <CheckBox Content="Session only (no cloud saves)" IsChecked="{Binding SessionOnlyCalibration}" Margin="0,8,0,4" Foreground="#E2EDF8"/>
-                    <TextBlock Text="Session mode uses the existing calibrated landmark. Tape offsets and presence references stay in memory and are discarded on feeder change or app restart. Uncheck only after the cloud models are updated." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
-                    <Button Content="Calibrate Feeder" Command="{Binding CalibrateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,8,0,4"/>
-                    <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <TextBlock Text="Presence setup (one time): verify a known loaded or empty presentation pocket before labeling. No automatic advance." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
-                    <Button Content="Teach Occupied Pocket" Command="{Binding TeachOccupiedCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <Button Content="Teach Empty Pocket" Command="{Binding TeachEmptyCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <Button Content="Calibrate Pickup" Command="{Binding CalibratePickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,8,0,4"/>
                     <TextBlock Text="From saved landmark geometry: locate tape hole, calculate pickup, center and verify pocket. No offsets saved or parts picked." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                     <TextBlock Text="02  Tape-hole reference (0805 / 8 mm)" FontSize="14" Margin="0,6,0,0"/>
@@ -258,14 +279,14 @@
                     <Button Content="Go To Proposed Pickup" Command="{Binding GoToProposedPickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="03  Pocket calibration (after tape reference)" FontSize="14" Margin="0,6,0,0"/>
                     <Button Content="Center on Pocket" Command="{Binding CenterPocketCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <TextBlock Text="Go to Proposed Pickup, then Center on Pocket to acquire, correct and verify the pocket. POCKET ESTIMATE indicates missing catalog dimensions; no offsets saved. Presence verification is not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <TextBlock Text="Go to Proposed Pickup, then Center on Pocket to acquire, correct and verify the pocket. POCKET ESTIMATE indicates missing catalog dimensions. This manual action does not save offsets." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                   </StackPanel></Border>
                 </StackPanel>
               </ScrollViewer>
             </Grid>
             <Border Grid.Row="2" Background="#263342" CornerRadius="8" Padding="12" Margin="0,12,0,0">
               <StackPanel>
-                <TextBlock Text="{Binding LandmarkState, StringFormat='LANDMARK: {0}'}" FontSize="20" FontWeight="Bold">
+                <TextBlock Text="{Binding LandmarkState, StringFormat='LANDMARK: {0}'}" FontSize="16" FontWeight="Bold" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}">
                   <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource WorkbenchText}">
                     <Setter Property="Foreground" Value="#B9DFFF"/>
                     <Style.Triggers>
@@ -280,9 +301,9 @@
                   </Style></TextBlock.Style>
                 </TextBlock>
                 <ProgressBar Height="5" Margin="0,6,0,3" IsIndeterminate="{Binding PlacementBusy}" Visibility="{Binding PlacementBusy, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                <TextBlock Text="{Binding LandmarkResult}" Foreground="#B9DFFF" FontSize="15" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock Text="{Binding LandmarkResult}" Foreground="#B9DFFF" FontSize="15" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 <TextBlock Text="{Binding PlacementStatus}" Foreground="White" FontSize="16" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                <TextBlock Text="{Binding GeometryPreflight}" Foreground="#B9DFFF" FontSize="13" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                <TextBlock Text="{Binding GeometryPreflight}" Foreground="#B9DFFF" FontSize="13" TextWrapping="Wrap" Margin="0,5,0,0" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
               </StackPanel>
             </Border>
           </Grid>
@@ -375,7 +396,7 @@
 
             </StackPanel>
             
-            <TextBlock Text="Use the Workbench tab for landmark geometry verification. Use Calibrate Landmark in the Workbench." Foreground="White" FontSize="15" TextWrapping="Wrap"/>
+            <TextBlock Text="Use Calibrate Feeder and Validate Feeder in the Workbench. Advanced exposes individual landmark and pickup controls." Foreground="White" FontSize="15" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding PlacementStatus}" Foreground="White" FontSize="16" TextWrapping="Wrap" Margin="0,4,0,6"/>
             <Button Content="Reload Feeder" Command="{Binding ReloadFeederCommand}" Style="{StaticResource CommandButton}" />
             <TextBlock Text="{Binding ConfiguredFeederStatus}" Foreground="White" FontSize="16" TextWrapping="Wrap" FontWeight="Bold" />
