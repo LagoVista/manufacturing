@@ -57,7 +57,8 @@ namespace LagoVista.PickAndPlace.Models
             var matches = new List<(Candidate Shape, double Score)>();
             foreach (var c in candidates)
                 if (TryScore(c.Width, c.Height, c.Fill, out var score) &&
-                    double.IsFinite(c.X) && double.IsFinite(c.Y))
+                    !double.IsNaN(c.X) && !double.IsInfinity(c.X) &&
+                    !double.IsNaN(c.Y) && !double.IsInfinity(c.Y))
                     matches.Add((c, score));
             eligible = matches.Count;
             if (eligible == 0) return null;

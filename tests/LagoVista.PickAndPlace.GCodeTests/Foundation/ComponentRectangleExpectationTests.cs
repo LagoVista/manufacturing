@@ -33,8 +33,8 @@ namespace LagoVista.PickAndPlace.GCodeTests
             var b = new ComponentRectangleExpectation.Candidate(1,0.04,0.01,2.05,1.3,0.9);
             Assert.That(e.Select(new[]{a,b},out var n),Is.EqualTo(0));
             Assert.That(n,Is.EqualTo(2));
-            Assert.That(e.Select(new[]{a,b with { X=0.5 }},out _),Is.Null);
-            Assert.That(e.Select(new[]{a,b with { Width=2.3 }},out _),Is.Null);
+            Assert.That(e.Select(new[]{a,new ComponentRectangleExpectation.Candidate(1,0.5,b.Y,b.Width,b.Height,b.Fill)},out _),Is.Null);
+            Assert.That(e.Select(new[]{a,new ComponentRectangleExpectation.Candidate(1,b.X,b.Y,2.3,b.Height,b.Fill)},out _),Is.Null);
         }
         [Test]
         public void InvalidPackageCannotSilentlyFallBack()
