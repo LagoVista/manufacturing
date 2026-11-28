@@ -715,9 +715,9 @@ namespace LagoVista.PickAndPlace.App.Services
                                     if (componentExpectation != null)
                                     {
                                         DrawFeederCornerLabel(display, size,
-                                            $"PACKAGE {componentExpectation.PackageId} {componentExpectation.LongMm:F2} x {componentExpectation.ShortMm:F2} mm", 0, new MCvScalar(255,255,255));
+                                            $"{componentExpectation.TargetLabel} {componentExpectation.PackageId} {componentExpectation.LongMm:F2} x {componentExpectation.ShortMm:F2} mm", 0, new MCvScalar(255,255,255));
                                         DrawFeederCornerLabel(display, size, busy ? "PAUSED" :
-                                            _rectangleDetector.LatestComponentDiagnostic ?? "NO BODY CANDIDATE", 1, new MCvScalar(0,255,255));
+                                            _rectangleDetector.LatestComponentDiagnostic ?? "NO GEOMETRY CANDIDATE", 1, new MCvScalar(0,255,255));
                                     }
                                     else
                                         DrawOutlinedCircleText(display, busy ? "DETECTION PAUSED: MACHINE BUSY" :

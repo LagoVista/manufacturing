@@ -220,7 +220,15 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             if (!selected.HasValue)
             {
                 FoundRectangles.Clear();
-                LatestComponentDiagnostic = eligible == 0 ? "NO BODY MATCH / PRESENCE UNKNOWN" : "AMBIGUOUS BODY MATCH / PRESENCE UNKNOWN";
+                var nearest = candidates.OrderBy(c => Math.Abs(Math.Max(c.Width,c.Height)/expectation.LongMm-1) +
+                    Math.Abs(Math.Min(c.Width,c.Height)/expectation.ShortMm-1)).FirstOrDefault();
+                if (eligible > 0) LatestComponentDiagnostic = $"AMBIGUOUS {expectation.TargetLabel} / {eligible} MATCHES";
+                else if (nearest == null) LatestComponentDiagnostic = $"NO {expectation.TargetLabel} CONTOUR IN ROI";
+                else
+                {
+                    expectation.TryScore(nearest.Width, nearest.Height, nearest.Fill, out _, out var reason);
+                    LatestComponentDiagnostic = $"REJECT {Math.Max(nearest.Width,nearest.Height):F2} x {Math.Min(nearest.Width,nearest.Height):F2} / {reason} / FILL {nearest.Fill:P0}";
+                }
                 return;
             }
             var chosen = rectangles[selected.Value];
@@ -236,7 +244,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             }
             previous.Iteration = _iteration;
             previous.Add(chosen);
-            LatestComponentDiagnostic = $"BODY CANDIDATE {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} mm / N={previous.FoundCount}";
+            LatestComponentDiagnostic = $"{expectation.TargetLabel} {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} / N={previous.FoundCount}";
         }
 
         public ObservableCollection<MVLocatedRectangle> FoundRectangles { get => _foundRectangles; }
