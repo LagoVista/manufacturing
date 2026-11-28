@@ -58,6 +58,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             CenterTapeHoleCommand = CreateCommand(async () => await MeasureTapeHoleAsync(true), CanNavigateGeometry);
             CalculatePickupCommand = CreateCommand(async () => await MeasureTapeHoleAsync(false), CanNavigateGeometry);
             GoToProposedPickupCommand = CreateCommand(async () => await NavigateGeometryAsync(GeometryTarget.ProposedPickup), () => CanNavigateGeometry() && ProposedPickupValid());
+            CenterPocketCommand = CreateCommand(async () => await CenterPocketAsync(), () => CanNavigateGeometry() && ProposedPickupValid());
             TurnOffPreviewLightCommand = CreatedMachineConnectedCommand(() => Machine.TopLightOn = false, () => !PlacementBusy);
             GoToPickLocationCommand = CreatedMachineConnectedCommand(GoToPickLocation, () => Current != null && !_placementRunning && !_saving);
 
@@ -663,6 +664,129 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             RaisePropertyChanged(nameof(PickupProposalText));
         }
 
+        // First supervised use of shared pocket geometry. One bounded correction,
+        // followed by independent verification; never saves offsets or picks parts.
+        private async Task CenterPocketAsync()
+        {
+            if (!CanNavigateGeometry() || !ProposedPickupValid()) return;
+            var machine=Machine;
+            var feeder=Current;
+            var approach=new Point2D<double>(_proposedPickup.X,_proposedPickup.Y);
+            var package=CurrentComponentPackage;
+            var componentId=CurrentComponent?.Id;
+            var capture=machine.PositionImageCaptureService;
+            _placementRunning=true;
+            RaiseCanExecuteChanged();
+            try
+            {
+                await WaitGeometryIdleAsync(machine,feeder);
+                if (package==null || componentId!=feeder.Component?.Id || machine.CurrentMachineToolHead!=null)
+                    throw new InvalidOperationException("Navigate to Proposed Pickup with the assigned package first.");
+                ActivatePickupVision(machine);
+                var camera=capture.Camera;
+                var profile=capture.Profile;
+                var scale=camera.EffectivePixelsPerMM;
+                var mirrorX=camera.MirrorXAxis; var mirrorY=camera.MirrorYAxis;
+                var autoThreshold=profile.AutoThreshold;
+                var manualThreshold=profile.PrimaryThreshold;
+                var canny=profile.UseCannyEdgeDetection;
+                var mask=profile.ApplyMask;
+                var invert=profile.Invert;
+                var radius=profile.TargetImageRadius;
+                var exposure=camera.EffectiveExposure;
+                var contrast=camera.EffectiveContrast;
+                void Check()
+                {
+                    RequireGeometryContext(machine,feeder);
+                    if(!ProposedPickupValid() || !ReferenceEquals(package,CurrentComponentPackage) ||
+                        componentId!=CurrentComponent?.Id || componentId!=feeder.Component?.Id ||
+                        !ReferenceEquals(capture,machine.PositionImageCaptureService) ||
+                        !ReferenceEquals(camera,capture.Camera) || !ReferenceEquals(profile,capture.Profile) ||
+                        !capture.IsCapturing || machine.CurrentMachineToolHead!=null ||
+                        !BoardRigidTransform.Finite(scale) || scale<=0 ||
+                        Math.Abs(camera.EffectivePixelsPerMM-scale)>0.0001 ||
+                        mirrorX!=camera.MirrorXAxis || mirrorY!=camera.MirrorYAxis ||
+                        autoThreshold!=profile.AutoThreshold || manualThreshold!=profile.PrimaryThreshold ||
+                        canny!=profile.UseCannyEdgeDetection || mask!=profile.ApplyMask || invert!=profile.Invert ||
+                        radius!=profile.TargetImageRadius || exposure!=camera.EffectiveExposure || contrast!=camera.EffectiveContrast ||
+                        !profile.FindRectangles || !profile.PerformShapeDetection)
+                        throw new InvalidOperationException("Pocket calibration context changed.");
+                }
+                var ready=await capture.EnsureCaptureReadyAsync();
+                if(!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
+                Check();
+                machine.TopLightOn=false;
+                await PlacementIdleAsync(machine,feeder);
+                Check();
+                await using(var light=await machine.BeginTopCameraAcquisitionAsync(30000))
+                {
+                    machine.SendSafeMoveHeight();
+                    await PlacementIdleAsync(machine,feeder);
+                    Check(); light.ThrowIfInvalid();
+                    for(int attempt=0;attempt<2;attempt++)
+                    {
+                        var settled=await PlacementIdleAsync(machine,feeder,opticalSettle:true);
+                        Check(); light.ThrowIfInvalid();
+                        var before=await machine.GetCurrentLocationAsync(5000);
+                        Check();
+                        if(!before.Successful || !BoardRigidTransform.InWorkArea(before.Result,machine.Settings.WorkAreaSize) ||
+                            BoardRigidTransform.Distance(before.Result,approach)>PocketCalibrationObservation.MaxCorrectionMm)
+                            throw new InvalidOperationException("Camera is not at the intended proposed pocket.");
+                        var epoch=capture.BeginPocketCalibrationObservation();
+                        PlacementStatus=attempt==0?"Acquiring fresh stable pocket geometry.":"Verifying pocket after correction.";
+                        var clock=System.Diagnostics.Stopwatch.StartNew();
+                        PocketCalibrationObservation observation=null;
+                        while(clock.ElapsedMilliseconds<7000)
+                        {
+                            Check(); light.ThrowIfInvalid();
+                            var latest=capture.LatestPocketCalibration;
+                            if(!machine.Busy && PocketCalibrationObservation.TryTarget(latest,epoch,settled,DateTimeOffset.UtcNow,
+                                camera.Id.ToString(),profile.Key,scale,profile.StabilizationCount,before.Result,approach,machine.Settings.WorkAreaSize,out _,out _))
+                            { observation=latest; break; }
+                            await Task.Delay(50);
+                        }
+                        if(observation==null) throw new InvalidOperationException("No fresh stable pocket within the bounded pickup region.");
+                        var after=await machine.GetCurrentLocationAsync(5000);
+                        Check(); light.ThrowIfInvalid();
+                        var current=capture.LatestPocketCalibration;
+                        if(!after.Successful || machine.Busy || BoardRigidTransform.Distance(before.Result,after.Result)>0.02 ||
+                            !PocketCalibrationObservation.TryTarget(current,epoch,settled,DateTimeOffset.UtcNow,
+                                camera.Id.ToString(),profile.Key,scale,profile.StabilizationCount,after.Result,approach,machine.Settings.WorkAreaSize,out var target,out var residual) ||
+                            Math.Abs(current.OffsetXpx-observation.OffsetXpx)/scale>0.075 ||
+                            Math.Abs(current.OffsetYpx-observation.OffsetYpx)/scale>0.075)
+                            throw new InvalidOperationException("Pocket observation changed before correction.");
+                        if(residual<=PocketCalibrationObservation.CenterToleranceMm)
+                        {
+                            var measuredOffset=target-_proposalLandmark;
+                            PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. Presence not verified.";
+                            break;
+                        }
+                        if(attempt!=0)
+                            throw new InvalidOperationException($"Pocket residual {residual:F3} mm after correction; inspect before retry.");
+                        Check(); light.ThrowIfInvalid();
+                        if(machine.Busy) throw new InvalidOperationException("Machine became busy before correction.");
+                        PlacementStatus=$"Centering pocket: {residual:F3} mm toward {FormatGeometry(target)}.";
+                        machine.GotoPoint(target);
+                        await PlacementIdleAsync(machine,feeder,opticalSettle:true);
+                    }
+                }
+                // No preview extension here; the acquisition lease releases illumination.
+            }
+            catch(Exception ex)
+            {
+                PlacementStatus="Pocket centering stopped: "+ex.Message;
+                machine?.AddStatusMessage(StatusMessageTypes.Warning,PlacementStatus);
+            }
+            finally
+            {
+                capture?.BeginPocketCalibrationObservation();
+                if(machine?.Connected==true)
+                    try { machine.TopLightOn=false; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
+                _placementRunning=false;
+                RaiseCanExecuteChanged();
+            }
+        }
+
         private static bool IsTapeHoleProfile(string key) =>
             key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
             key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
@@ -884,6 +1008,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public RelayCommand CenterTapeHoleCommand { get; }
         public RelayCommand CalculatePickupCommand { get; }
         public RelayCommand GoToProposedPickupCommand { get; }
+        public RelayCommand CenterPocketCommand { get; }
         public RelayCommand TurnOffPreviewLightCommand { get; }
 
         public async void GoToFeederFiducial()

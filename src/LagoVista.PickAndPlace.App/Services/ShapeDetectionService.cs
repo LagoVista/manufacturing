@@ -1044,7 +1044,7 @@ namespace LagoVista.PickAndPlace.App.Services
             _autoThresholdGate.Reset();
             _autoProfile = null;
             _circleDetector.Reset();
-            _rectangleDetector.FoundRectangles.Clear();
+            _rectangleDetector.Reset();
             _cornerDetector.FoundCorners.Clear();
             _lineDetector.Reset();
         }

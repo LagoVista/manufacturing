@@ -248,7 +248,8 @@
                     <TextBlock Text="{Binding PickupProposalText}" Foreground="#A9D9FF" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,4"/>
                     <Button Content="Go To Proposed Pickup" Command="{Binding GoToProposedPickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="03  Pocket calibration (after tape reference)" FontSize="14" Margin="0,6,0,0"/>
-                    <TextBlock Text="Go to Proposed Pickup to detect the pocket outline using package pocket dimensions. POCKET ESTIMATE indicates missing catalog dimensions; preview only. Saving and presence verification are not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <Button Content="Center on Pocket" Command="{Binding CenterPocketCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
+                    <TextBlock Text="Go to Proposed Pickup, then Center on Pocket to acquire, correct and verify the pocket. POCKET ESTIMATE indicates missing catalog dimensions; no offsets saved. Presence verification is not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                   </StackPanel></Border>
                 </StackPanel>
               </ScrollViewer>

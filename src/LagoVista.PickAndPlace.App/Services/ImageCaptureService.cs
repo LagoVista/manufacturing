@@ -90,6 +90,16 @@ namespace LagoVista.PickAndPlace.App.Services
         public PocketRectangleFrameObservation LatestRectangleFrame =>
             System.Threading.Volatile.Read(ref _latestRectangleFrame);
 
+        private long _pocketObservationEpoch;
+        private long _appliedPocketObservationEpoch;
+        private PocketCalibrationObservation _latestPocketCalibration;
+        public PocketCalibrationObservation LatestPocketCalibration => System.Threading.Volatile.Read(ref _latestPocketCalibration);
+        public long BeginPocketCalibrationObservation()
+        {
+            System.Threading.Volatile.Write(ref _latestPocketCalibration,null);
+            return System.Threading.Interlocked.Increment(ref _pocketObservationEpoch);
+        }
+
         public bool? FeederBarcodeVertical { get; set; }
         private double _lastBrightness = -9999;
         private double _lastFocus = -9999;
@@ -248,11 +258,13 @@ namespace LagoVista.PickAndPlace.App.Services
         {
             System.Threading.Volatile.Write(ref _componentRectangleExpectation, expectation);
             System.Threading.Volatile.Write(ref _latestRectangleFrame, null);
+            BeginPocketCalibrationObservation();
             _shapeDetectorService.Reset();
         }
 
         public void ResetDetections()
         {
+            BeginPocketCalibrationObservation();
             _shapeDetectorService.Reset();
         }
 
@@ -1245,6 +1257,7 @@ namespace LagoVista.PickAndPlace.App.Services
             try
             {
                 _running = false;
+                BeginPocketCalibrationObservation();
                 _lastFrameUtc = default(DateTimeOffset);
                 CaptureFrameSize = System.Drawing.Size.Empty;
                 CaptureSourceFrameSize = System.Drawing.Size.Empty;
@@ -1444,6 +1457,17 @@ namespace LagoVista.PickAndPlace.App.Services
                                             Profile.Key == VisionProfile.VisionProfile_FeederLandmark)
                                         {
                                             var componentExpectation = System.Threading.Volatile.Read(ref _componentRectangleExpectation);
+                                            var pocketEpoch = System.Threading.Interlocked.Read(ref _pocketObservationEpoch);
+                                            var capturedAt = _lastFrameUtc;
+                                            var capturedProfile = Profile;
+                                            var capturedCamera = Camera;
+                                            var capturedScale = capturedCamera.EffectivePixelsPerMM;
+                                            var idleAtCapture = Machine?.Busy == false;
+                                            if (componentExpectation?.IsPocket == true && pocketEpoch != _appliedPocketObservationEpoch)
+                                            {
+                                                _shapeDetectorService.Reset();
+                                                _appliedPocketObservationEpoch = pocketEpoch;
+                                            }
                                             using (var results = _shapeDetectorService.PerformShapeDetection(new MVImage<Image<Bgr, byte>>(resized), Camera, resized.Size, FeederBarcodeVertical, componentExpectation))
                                             {
                                                 if (Profile.Key == VisionProfile.VisionProfile_FeederBarcode && results != null)
@@ -1459,6 +1483,33 @@ namespace LagoVista.PickAndPlace.App.Services
                                                         }
                                                         pending?.TrySetResult((byte[])signal.Clone());
                                                     }
+                                                }
+
+                                                // Publish only geometry from the shared pocket detector, never
+                                                // into the legacy presence channel used by strip feeders.
+                                                if (componentExpectation?.IsPocket == true)
+                                                {
+                                                    PocketCalibrationObservation pocket = null;
+                                                    if (results != null && CameraType == CameraTypes.Position && idleAtCapture &&
+                                                        Machine?.Busy == false && ReferenceEquals(capturedCamera,Camera) &&
+                                                        ReferenceEquals(capturedProfile,Profile) &&
+                                                        ReferenceEquals(componentExpectation,System.Threading.Volatile.Read(ref _componentRectangleExpectation)) &&
+                                                        pocketEpoch == System.Threading.Interlocked.Read(ref _pocketObservationEpoch) &&
+                                                        capturedProfile.FindRectangles && capturedProfile.PerformShapeDetection &&
+                                                        (capturedProfile.Key == VisionProfile.VisionProfile_PartInWhiteTape ||
+                                                         capturedProfile.Key == VisionProfile.VisionProfile_PartInBlackTape ||
+                                                         capturedProfile.Key == VisionProfile.VisionProfile_PartInClearTape))
+                                                    {
+                                                        var candidates = _shapeDetectorService.FoundRectangles.ToList();
+                                                        if (candidates.Count == 1 && candidates[0].Stabilized)
+                                                        {
+                                                            var rect = candidates[0];
+                                                            var offset = rect.OffsetPixels;
+                                                            pocket = new PocketCalibrationObservation(pocketEpoch,capturedAt,capturedCamera.Id.ToString(),
+                                                                capturedProfile.Key,capturedScale,offset.X,offset.Y,rect.FoundCount,componentExpectation);
+                                                        }
+                                                    }
+                                                    System.Threading.Volatile.Write(ref _latestPocketCalibration,pocket);
                                                 }
 
                                                 // Publish immutable per-frame rectangle statistics

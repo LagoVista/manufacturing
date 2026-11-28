@@ -42,6 +42,10 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.Vision
         // part-in-tape rectangle detector's results. Null until a valid frame.
         PocketRectangleFrameObservation LatestRectangleFrame { get; }
 
+        // Shared pocket geometry, separate from legacy presence observations.
+        PocketCalibrationObservation LatestPocketCalibration { get; }
+        long BeginPocketCalibrationObservation();
+
         // Set by the selected feeder: true = top-to-bottom barcode, false = left-to-right.
         bool? FeederBarcodeVertical { get; set; }
         RelayCommand StartCaptureCommand { get; }
