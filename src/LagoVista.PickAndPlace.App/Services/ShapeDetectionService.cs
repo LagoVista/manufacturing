@@ -96,6 +96,20 @@ namespace LagoVista.PickAndPlace.App.Services
                 thickness, LineType.AntiAlias);
         }
 
+        private static void DrawPocketLabel(IInputOutputArray image, System.Drawing.Size size,
+            string message, int line, MCvScalar foreground)
+        {
+            if(String.IsNullOrWhiteSpace(message)) return;
+            var fontScale=Math.Max(0.42,Math.Min(1.5,size.Width/1450.0));
+            var thickness=Math.Max(1,(int)Math.Round(size.Width/1100.0));
+            var position=new Point(Math.Max(8,(int)(size.Width*.016)),
+                Math.Max(28,(int)(size.Width*.045))+line*Math.Max(19,(int)(size.Width*.028)));
+            CvInvoke.PutText(image,message,position,FontFace.HersheySimplex,fontScale,
+                new MCvScalar(0,0,0),thickness+2,LineType.AntiAlias);
+            CvInvoke.PutText(image,message,position,FontFace.HersheySimplex,fontScale,
+                foreground,thickness,LineType.AntiAlias);
+        }
+
         private void RenderOutput(IMVImage<IInputOutputArray> img, MachineCamera camera, System.Drawing.Size size)
         {
             // During final stationary disc proof, the WPF overlay is the only
@@ -742,10 +756,14 @@ namespace LagoVista.PickAndPlace.App.Services
                                     var best = rects.OrderByDescending(r => r.FoundCount).FirstOrDefault();
                                     if (componentExpectation != null)
                                     {
-                                        DrawFeederCornerLabel(display, size,
+                                        DrawPocketLabel(display, size,
                                             $"{componentExpectation.TargetLabel} {componentExpectation.PackageId} {componentExpectation.LongMm:F2} x {componentExpectation.ShortMm:F2} mm", 0, new MCvScalar(255,255,255));
-                                        DrawFeederCornerLabel(display, size, busy ? "PAUSED" :
+                                        DrawPocketLabel(display, size, busy ? "PAUSED" :
                                             _rectangleDetector.LatestComponentDiagnostic ?? "NO GEOMETRY CANDIDATE", 1, new MCvScalar(0,255,255));
+                                        if(!busy && best!=null)
+                                            DrawPocketLabel(display,size,
+                                                $"XY {best.OffsetMM.X:+0.00;-0.00;0.00} {best.OffsetMM.Y:+0.00;-0.00;0.00} mm | {(best.Stabilized ? "STABLE" : "ACQUIRING")} N={best.FoundCount}",
+                                                2,best.Centered && best.Stabilized ? new MCvScalar(0,255,0) : new MCvScalar(0,255,255));
                                     }
                                     else
                                         DrawOutlinedCircleText(display, busy ? "DETECTION PAUSED: MACHINE BUSY" :
