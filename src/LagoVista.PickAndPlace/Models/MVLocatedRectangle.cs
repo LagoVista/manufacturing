@@ -46,6 +46,28 @@ namespace LagoVista.PickAndPlace.Models
             }
         }
 
+        // Normalize equivalent OpenCV width/height and angle encodings before
+        // averaging. The long axis is unwrapped around the first tracked axis
+        // so 179 and 0 degrees do not average to an erroneous 90 degrees.
+        // Opt-in for package-aware tracking; legacy inspection is unchanged.
+        public static RotatedRect AlignLongAxis(RotatedRect rect, double referenceAngle)
+        {
+            var width = rect.Size.Width;
+            var height = rect.Size.Height;
+            double angle = rect.Angle;
+            if (width < height)
+            {
+                var swap = width;
+                width = height;
+                height = swap;
+                angle += 90;
+            }
+            var delta = (angle - referenceAngle) % 180;
+            if (delta >= 90) delta -= 180;
+            if (delta < -90) delta += 180;
+            return new RotatedRect(rect.Center, new SizeF(width, height), (float)(referenceAngle + delta));
+        }
+
         public void Add(RotatedRect rect)
         {
             _rects[_head] = rect;

@@ -387,7 +387,9 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 _pocketTrackAnchor = sample;
             }
             previous.Iteration = _iteration;
-            previous.Add(chosen);
+            // The tuning tool draws the raw rectangle; the live track averages
+            // samples. Align equivalent axis encodings before temporal averaging.
+            previous.Add(MVLocatedRectangle.AlignLongAxis(chosen, _pocketTrackAnchor.Angle));
             LatestComponentDiagnostic = $"{expectation.TargetLabel} {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} / {(previous.Stabilized ? "STABLE" : "ACQUIRING")} N={previous.FoundCount}";
         }
 

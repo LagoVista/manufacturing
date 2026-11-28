@@ -79,6 +79,32 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(values[30],Is.EqualTo(248));
         }
         [Test]
+        public void LiveTrackNormalizesSwappedOpenCvAxesBeforeAveraging()
+        {
+            var center = new System.Drawing.PointF(100,100);
+            var a = new Emgu.CV.Structure.RotatedRect(center,new System.Drawing.SizeF(260,170),0);
+            var b = new Emgu.CV.Structure.RotatedRect(center,new System.Drawing.SizeF(170,260),90);
+            var track = new MVLocatedRectangle(LagoVista.Manufacturing.Models.CameraTypes.Position,
+                new LagoVista.Core.Models.Drawing.Point2D<int>(100,100),100,.075,5);
+            for(var i=0;i<24;i++)
+                track.Add(MVLocatedRectangle.AlignLongAxis(i%2==0?a:b,0));
+            Assert.That(track.RotatedRect.Size.Width,Is.EqualTo(260).Within(.001));
+            Assert.That(track.RotatedRect.Size.Height,Is.EqualTo(170).Within(.001));
+            Assert.That(track.Angle,Is.EqualTo(0).Within(.001));
+            Assert.That(track.Centered,Is.True);
+            Assert.That(track.Stabilized,Is.True);
+        }
+        [TestCase(179,1,181)]
+        [TestCase(1,179,-1)]
+        [TestCase(89,-89,91)]
+        public void LiveTrackUnwrapsEquivalentHalfTurnAngles(double reference,double angle,double expected)
+        {
+            var rect = new Emgu.CV.Structure.RotatedRect(new System.Drawing.PointF(100,100),
+                new System.Drawing.SizeF(260,170),(float)angle);
+            var aligned = MVLocatedRectangle.AlignLongAxis(rect,reference);
+            Assert.That(aligned.Angle,Is.EqualTo(expected).Within(.001));
+        }
+        [Test]
         public void HalfTurnAxesAreEquivalent()
             =>Assert.That(RectangleThresholdRange.Select(new[]{S(80,0,179),S(88,0,1),S(96,0,0)},8,true),Is.Not.Null);
     }
