@@ -32,13 +32,32 @@ namespace LagoVista.PickAndPlace.Models
 
         // Canny may report both sides of the same edge. Merge only nearby,
         // similarly sized candidates; never choose between distinct objects.
-        public sealed record Candidate(int Index, double X, double Y, double Width, double Height, double Fill);
+        public sealed class Candidate
+        {
+            public Candidate(int index, double x, double y, double width, double height, double fill)
+            {
+                Index = index;
+                X = x;
+                Y = y;
+                Width = width;
+                Height = height;
+                Fill = fill;
+            }
+
+            public int Index { get; }
+            public double X { get; }
+            public double Y { get; }
+            public double Width { get; }
+            public double Height { get; }
+            public double Fill { get; }
+        }
         public int? Select(IReadOnlyList<Candidate> candidates, out int eligible)
         {
             var matches = new List<(Candidate Shape, double Score)>();
             foreach (var c in candidates)
                 if (TryScore(c.Width, c.Height, c.Fill, out var score) &&
-                    double.IsFinite(c.X) && double.IsFinite(c.Y))
+                    !double.IsNaN(c.X) && !double.IsInfinity(c.X) &&
+                    !double.IsNaN(c.Y) && !double.IsInfinity(c.Y))
                     matches.Add((c, score));
             eligible = matches.Count;
             if (eligible == 0) return null;
