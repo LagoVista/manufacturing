@@ -105,11 +105,14 @@
                 <Border Grid.Row="1" Background="#0C121B" BorderBrush="#3A4C60" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
                   <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}" Caption="LIVE POSITION CAMERA  /  GEOMETRY PREVIEW"/>
                 </Border>
-                <WrapPanel Grid.Row="2" Margin="0,8,0,8">
-                  <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
-                  <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
-                  <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                </WrapPanel>
+                <StackPanel Grid.Row="2" Margin="0,8,0,8">
+                  <WrapPanel>
+                    <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
+                    <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
+                    <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  </WrapPanel>
+                  <TextBlock Text="{Binding Machine.PositionImageCaptureService.CaptureDiagnostics}" Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
                 <Border Grid.Row="3" Background="#101721" CornerRadius="6" Padding="8">
                   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                     <TextBlock Text="ACTIVITY / EVIDENCE (LATEST FIRST)" Foreground="#A7D6FF" FontSize="12" FontWeight="Bold"/>

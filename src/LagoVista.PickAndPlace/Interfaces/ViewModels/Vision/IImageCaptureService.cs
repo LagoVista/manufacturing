@@ -19,9 +19,12 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.Vision
         CameraTypes CameraType { get; set; }
         MachineCamera Camera { get; }
 
-        // Latest processed frame dimensions; unlike Camera.ImageSize, this reflects
-        // the actual capture resolution selected by the Windows camera driver.
+        // Source dimensions of the Mat returned by the camera backend before app cropping.
+        Size CaptureSourceFrameSize { get; }
+        // Dimensions of the square image after the app's crop/resize stage, as sent to detection.
         Size CaptureFrameSize { get; }
+        // Driver/backend negotiation and first-frame diagnostics; read-only, no camera changes.
+        string CaptureDiagnostics { get; }
 
         // Time of the most recently acquired, actually processed camera frame.
         // A new fiducial reading must be newer than the last completed machine move.

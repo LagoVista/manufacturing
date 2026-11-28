@@ -60,7 +60,29 @@ namespace LagoVista.PickAndPlace.App.Services
                 "Bottom camera did not produce a fresh frame within 8 seconds. " +
                 "Check device connection; no nozzle movement will be sent.");
         }
+        private System.Drawing.Size _captureSourceFrameSize;
+        public System.Drawing.Size CaptureSourceFrameSize
+        {
+            get => _captureSourceFrameSize;
+            private set => Set(ref _captureSourceFrameSize, value);
+        }
         public System.Drawing.Size CaptureFrameSize { get; private set; }
+
+        private string _captureDiagnostics = "Camera has not been opened.";
+        public string CaptureDiagnostics
+        {
+            get => _captureDiagnostics;
+            private set => Set(ref _captureDiagnostics, value);
+        }
+        private System.Drawing.Size _captureRequestedFrameSize;
+        private bool _captureWidthSetSupported;
+        private bool _captureHeightSetSupported;
+        private bool _autoExposureSetSupported;
+        private bool _brightnessSetSupported;
+        private bool _contrastSetSupported;
+        private bool _exposureSetSupported;
+        private bool _focusSetSupported;
+        private bool _captureDiagnosticsDirty = true;
 
         private long _processedRectangleFrameId;
         private long _lastRectangleDetectedFrameId;
@@ -597,15 +619,19 @@ namespace LagoVista.PickAndPlace.App.Services
 
                 if (Camera.CameraType.Value == CameraTypes.Position)
                 {
-                    _capture.Set(Emgu.CV.CvEnum.CapProp.FrameWidth, 1920);
-                    _capture.Set(Emgu.CV.CvEnum.CapProp.FrameHeight, 1920);
+                    // Preserve the existing request for this diagnostic-only cut.
+                    _captureRequestedFrameSize = new System.Drawing.Size(1920, 1920);
                 }
                 else
                 {
-                    _capture.Set(Emgu.CV.CvEnum.CapProp.FrameWidth, Camera.ImageSize.X);
-                    _capture.Set(Emgu.CV.CvEnum.CapProp.FrameHeight, Camera.ImageSize.Y);
+                    _captureRequestedFrameSize = new System.Drawing.Size(
+                        Convert.ToInt32(Camera.ImageSize.X), Convert.ToInt32(Camera.ImageSize.Y));
                 }
-                _capture.Set(Emgu.CV.CvEnum.CapProp.AutoExposure, 0);
+                _captureWidthSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.FrameWidth, _captureRequestedFrameSize.Width);
+                _captureHeightSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.FrameHeight, _captureRequestedFrameSize.Height);
+                _autoExposureSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.AutoExposure, 0);
+                _captureDiagnosticsDirty = true;
+                CaptureDiagnostics = $"Opening {Camera.CameraDevice.Text}; requested {_captureRequestedFrameSize.Width}x{_captureRequestedFrameSize.Height}.";
 
                 Run();
             }
@@ -1181,6 +1207,8 @@ namespace LagoVista.PickAndPlace.App.Services
                 _running = false;
                 _lastFrameUtc = default(DateTimeOffset);
                 CaptureFrameSize = System.Drawing.Size.Empty;
+                CaptureSourceFrameSize = System.Drawing.Size.Empty;
+                CaptureDiagnostics = "Camera stopped.";
 
                 _autoTuneExposureRequested = false;
                 _autoTuneBoardProfile = null;
@@ -1301,29 +1329,33 @@ namespace LagoVista.PickAndPlace.App.Services
                     var brightness = Camera.EffectiveBrightness;
                     if (_lastBrightness != brightness)
                     {
-                        _capture.Set(Emgu.CV.CvEnum.CapProp.Brightness, brightness);
+                        _brightnessSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.Brightness, brightness);
                         _lastBrightness = brightness;
+                        _captureDiagnosticsDirty = true;
                     }
 
                     var focus = Camera.EffectiveFocus;
                     if (_lastFocus != focus)
                     {
-                        _capture.Set(Emgu.CV.CvEnum.CapProp.Focus, focus);
+                        _focusSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.Focus, focus);
                         _lastFocus = focus;
+                        _captureDiagnosticsDirty = true;
                     }
 
                     var contrast = Camera.EffectiveContrast;
                     if (_lastTopContrast != contrast)
                     {
-                        _capture.Set(Emgu.CV.CvEnum.CapProp.Contrast, contrast);
+                        _contrastSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.Contrast, contrast);
                         _lastTopContrast = contrast;
+                        _captureDiagnosticsDirty = true;
                     }
 
                     var exposure = Camera.EffectiveExposure;
                     if (_lastExposure != exposure)
                     {
-                        _capture.Set(Emgu.CV.CvEnum.CapProp.Exposure, exposure);
+                        _exposureSetSupported = _capture.Set(Emgu.CV.CvEnum.CapProp.Exposure, exposure);
                         _lastExposure = exposure;
+                        _captureDiagnosticsDirty = true;
                     }
 
                     using (var originalFrame = _capture.QueryFrame())
@@ -1338,7 +1370,11 @@ namespace LagoVista.PickAndPlace.App.Services
                                     //using (var resized = cropped.Resize(Profile.ZoomLevel, Emgu.CV.CvEnum.Inter.LinearExact))
                                     using (var resized = cropped.Resize(1, Emgu.CV.CvEnum.Inter.LinearExact))
                                     {
+                                        var sourceSizeChanged = CaptureSourceFrameSize != originalFrame.Size;
+                                        CaptureSourceFrameSize = originalFrame.Size;
                                         CaptureFrameSize = resized.Size;
+                                        if (_captureDiagnosticsDirty || sourceSizeChanged)
+                                            UpdateCaptureDiagnostics();
                                         _lastFrameUtc = DateTimeOffset.UtcNow;                                        
                                         if (Profile.PerformShapeDetection || Profile.Key == VisionProfile.VisionProfile_FeederBarcode)
                                         {
@@ -1423,6 +1459,62 @@ namespace LagoVista.PickAndPlace.App.Services
 
                 await Task.Delay(50 );
             }
+        }
+
+        private double ReadCaptureProperty(Emgu.CV.CvEnum.CapProp property)
+        {
+            try { return _capture?.Get(property) ?? double.NaN; }
+            catch { return double.NaN; }
+        }
+
+        private static string FormatCaptureValue(double value)
+            => double.IsNaN(value) || double.IsInfinity(value) ? "unavailable" : value.ToString("0.##");
+
+        private static string FormatFourCc(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0) return "unreported";
+            var code = unchecked((uint)Math.Round(value));
+            var chars = new[]
+            {
+                (char)(code & 0xff),
+                (char)((code >> 8) & 0xff),
+                (char)((code >> 16) & 0xff),
+                (char)((code >> 24) & 0xff)
+            };
+            var text = new string(chars).Trim('\\0', ' ');
+            return string.IsNullOrWhiteSpace(text) ? "unreported" : text;
+        }
+
+        private void UpdateCaptureDiagnostics()
+        {
+            if (_capture == null) return;
+            string backend;
+            try { backend = _capture.BackendName; }
+            catch { backend = "unavailable"; }
+            var driverWidth = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.FrameWidth);
+            var driverHeight = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.FrameHeight);
+            var fps = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.Fps);
+            var fourCc = FormatFourCc(ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.FourCC));
+            var autoExposure = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.AutoExposure);
+            var brightness = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.Brightness);
+            var contrast = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.Contrast);
+            var exposure = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.Exposure);
+            var focus = ReadCaptureProperty(Emgu.CV.CvEnum.CapProp.Focus);
+
+            CaptureDiagnostics =
+                $"Backend: {backend ?? "unknown"} | Device: {Camera?.CameraDevice?.Text ?? "unknown"}\n" +
+                $"Requested: {_captureRequestedFrameSize.Width}x{_captureRequestedFrameSize.Height} " +
+                $"(Set W/H: {_captureWidthSetSupported}/{_captureHeightSetSupported}) | " +
+                $"Driver readback: {FormatCaptureValue(driverWidth)}x{FormatCaptureValue(driverHeight)} | " +
+                $"First frame: {CaptureSourceFrameSize.Width}x{CaptureSourceFrameSize.Height} | " +
+                $"App crop/output: {CaptureFrameSize.Width}x{CaptureFrameSize.Height}\n" +
+                $"Stream: {fourCc} | {FormatCaptureValue(fps)} fps | " +
+                $"AutoExposure Set/readback: {_autoExposureSetSupported}/{FormatCaptureValue(autoExposure)}\n" +
+                $"Brightness Set/readback: {_brightnessSetSupported}/{FormatCaptureValue(brightness)} | " +
+                $"Contrast: {_contrastSetSupported}/{FormatCaptureValue(contrast)} / {FormatCaptureValue(contrast)} | " +
+                $"Exposure: {_exposureSetSupported}/{FormatCaptureValue(exposure)} | " +
+                $"Focus: {_focusSetSupported}/{FormatCaptureValue(focus)}";
+            _captureDiagnosticsDirty = false;
         }
 
         private BitmapSource _captureImage = new BitmapImage(new Uri("/Imgs/TestPattern.jpg", UriKind.Relative));
