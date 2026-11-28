@@ -276,7 +276,7 @@
                         <Label Content="{Binding Profile.HoughCirclesParam1, FallbackValue=3}" Style="{StaticResource Value}" />
                     </StackPanel>
 
-                    <Slider Value="{Binding Path=Profile.HoughCirclesParam1, Mode=TwoWay}" ToolTip="{Binding HoughCirclesParam1Help}" Minimum="200" Maximum="400" SmallChange="5" LargeChange="5"/>
+                    <Slider Value="{Binding Path=Profile.HoughCirclesParam1, Mode=TwoWay}" ToolTip="{Binding HoughCirclesParam1Help}" Minimum="100" Maximum="400" SmallChange="5" LargeChange="5"/>
                     <StackPanel Orientation="Horizontal">
                         <Label Content="Gradient Param 2:" Style="{StaticResource Caption}"/>
                         <Label Content="{Binding Profile.HoughCirclesParam2, FallbackValue=3}" Style="{StaticResource Value}" />
