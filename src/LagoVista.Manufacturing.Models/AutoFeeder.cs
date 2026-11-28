@@ -162,6 +162,12 @@ namespace LagoVista.Manufacturing.Models
         public string TapeCalibrationFeederId { get; set; }
         public int? TapeCalibrationSlot { get; set; }
         public FeederRotations? TapeCalibrationRailRotation { get; set; }
+        public Point2D<double> TapeCalibrationFiducialOffset { get; set; }
+
+        // Supervised V1 occupancy references; not inventory or pick permission.
+        public string PocketPresenceContext { get; set; }
+        public double[] PocketOccupiedAppearance { get; set; }
+        public double[] PocketEmptyAppearance { get; set; }
 
         Point2D<double> _fiducialOffset;
         [FormField(LabelResource: ManufacturingResources.Names.Feeder_FiducialOffsetFromSlotOriign, FieldType: FieldTypes.Point2D,

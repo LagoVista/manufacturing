@@ -9,11 +9,11 @@ namespace LagoVista.PickAndPlace.Models
     {
         public PocketCalibrationObservation(long epoch, DateTimeOffset capturedAtUtc, string cameraId,
             string profileKey, double pixelsPerMm, double offsetXpx, double offsetYpx, int foundCount,
-            ComponentRectangleExpectation expectation)
+            ComponentRectangleExpectation expectation, double[] appearance = null)
         {
             Epoch=epoch; CapturedAtUtc=capturedAtUtc; CameraId=cameraId; ProfileKey=profileKey;
             PixelsPerMm=pixelsPerMm; OffsetXpx=offsetXpx; OffsetYpx=offsetYpx;
-            FoundCount=foundCount; Expectation=expectation;
+            FoundCount=foundCount; Expectation=expectation; Appearance=appearance==null?null:(double[])appearance.Clone();
         }
         public long Epoch { get; }
         public DateTimeOffset CapturedAtUtc { get; }
@@ -24,6 +24,7 @@ namespace LagoVista.PickAndPlace.Models
         public double OffsetYpx { get; }
         public int FoundCount { get; }
         public ComponentRectangleExpectation Expectation { get; }
+        public double[] Appearance { get; }
 
         public const double CenterToleranceMm = 0.075;
         public const double MaxCorrectionMm = 1.0;

@@ -62,6 +62,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             CalibratePickupCommand = CreateCommand(async () => await CalibratePickupAsync(), () => CanNavigateGeometry() && !UseCalculatedGeometry && !HasPlacementCandidate);
             CalibrateFeederCommand = CreateCommand(async () => await CalibrateFeederV1Async(), CanCalibratePlacement);
             ValidateFeederCommand = CreateCommand(async () => await ValidateFeederV1Async(), () => CanNavigateGeometry() && !UseCalculatedGeometry && !HasPlacementCandidate);
+            TeachOccupiedCommand = CreateCommand(async () => await ValidateFeederV1Async(true), () => CanCalibratePlacement() && !UseCalculatedGeometry && !HasPlacementCandidate);
+            TeachEmptyCommand = CreateCommand(async () => await ValidateFeederV1Async(false), () => CanCalibratePlacement() && !UseCalculatedGeometry && !HasPlacementCandidate);
             TurnOffPreviewLightCommand = CreatedMachineConnectedCommand(() => Machine.TopLightOn = false, () => !PlacementBusy);
             GoToPickLocationCommand = CreatedMachineConnectedCommand(GoToPickLocation, () => Current != null && !_placementRunning && !_saving);
 
@@ -578,9 +580,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 !String.IsNullOrWhiteSpace(feeder.TapeCalibrationComponentId) &&
                 feeder.TapeCalibrationFeederId==feeder.FeederId &&
                 feeder.TapeCalibrationSlot==feeder.Slot &&
+                BoardRigidTransform.Valid(feeder.TapeCalibrationFiducialOffset) &&
+                BoardRigidTransform.Valid(feeder.FiducialOffset) &&
+                BoardRigidTransform.Distance(feeder.TapeCalibrationFiducialOffset,feeder.FiducialOffset)<0.000001 &&
                 feeder.TapeCalibrationRailRotation==GetRail()?.Rotation?.Value;
 
-        private async Task ValidateFeederV1Async()
+        private async Task ValidateFeederV1Async(bool? teachOccupied=null)
         {
             if(!CanNavigateGeometry() || UseCalculatedGeometry || HasPlacementCandidate) return;
             var machine=Machine;
@@ -635,9 +640,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     Check();
                     await CenterPocketAsync(true,Check,validateOnly:true);
                     Check();
-                    // Presence is independent of pocket geometry. Do not claim
-                    // occupancy until the new shared presence detector is qualified.
-                    PlacementStatus=$"Tape and pocket geometry verified | Presence UNKNOWN | No pickup authorized | {clock.Elapsed.TotalSeconds:F1}s";
+                    if(teachOccupied.HasValue)
+                        await SavePresenceReferenceAsync(machine,feeder,Check,teachOccupied.Value);
+                    else
+                        PlacementStatus=$"Tape and pocket geometry verified | {PresenceSummary(_verifiedPresence)} | {clock.Elapsed.TotalSeconds:F1}s";
                 }
             }
             catch(Exception ex)
@@ -653,7 +659,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 _placementRunning=false;
                 RaiseCanExecuteChanged();
             }
-            if(recalibrate && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current) && CanCalibratePlacement())
+            if(recalibrate && !teachOccupied.HasValue && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current) && CanCalibratePlacement())
                 await CalibrateFeederV1Async();
         }
 
@@ -801,6 +807,60 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private Point2D<double> _proposedPickup, _measuredTapeHole, _proposalNominal, _proposalLandmark;
         private Point2D<double> _verifiedPocket;
+        private double[] _verifiedAppearance;
+        private PocketPresenceDecision _verifiedPresence;
+        private string _verifiedPresenceContext;
+        private string PresenceContext(IMachine machine,AutoFeeder feeder)
+        {
+            var camera=machine.PositionImageCaptureService.Camera;
+            var profile=camera.CurrentVisionProfile;
+            return FormattableString.Invariant($"{feeder.Id}|{feeder.FeederId}|{feeder.Slot}|{feeder.Component?.Id}|{CurrentComponentPackage?.PackageId}|{camera.Id}|{profile.Key}|{camera.EffectivePixelsPerMM:R}|{camera.MirrorXAxis}|{camera.MirrorYAxis}|{camera.EffectiveExposure}|{camera.EffectiveContrast}");
+        }
+
+        private static string PresenceSummary(PocketPresenceDecision value)
+            => value==PocketPresenceDecision.Present ? "PART PRESENT (supervised validation)" :
+                value==PocketPresenceDecision.Empty ? "POCKET EMPTY - report only" : "PRESENCE UNKNOWN - no pickup authorized";
+
+        private async Task SavePresenceReferenceAsync(IMachine machine,AutoFeeder feeder,Action check,bool occupied)
+        {
+            if(machine.AreSettingsLocked || !TapePocketPresence.Valid(_verifiedAppearance))
+                throw new InvalidOperationException("No stable appearance sample or settings are locked.");
+            var context=_verifiedPresenceContext;
+            if(context!=PresenceContext(machine,feeder)) throw new InvalidOperationException("Presence context changed.");
+            var oldContext=feeder.PocketPresenceContext;
+            var oldOccupied=feeder.PocketOccupiedAppearance;
+            var oldEmpty=feeder.PocketEmptyAppearance;
+            await PlacementIdleAsync(machine,feeder);
+            var identity=await PhotonFeederViewModel.VerifyFeederIdentityAsync((byte)feeder.Slot,feeder.FeederId);
+            if(!identity.Successful) throw new InvalidOperationException(identity.ErrorMessage);
+            check();
+            if(machine.AreSettingsLocked || context!=PresenceContext(machine,feeder))
+                throw new InvalidOperationException("Presence context changed before save.");
+            try
+            {
+                if(oldContext!=context) { feeder.PocketOccupiedAppearance=null; feeder.PocketEmptyAppearance=null; }
+                feeder.PocketPresenceContext=context;
+                if(occupied) feeder.PocketOccupiedAppearance=(double[])_verifiedAppearance.Clone();
+                else feeder.PocketEmptyAppearance=(double[])_verifiedAppearance.Clone();
+                var result=await _restClient.PutAsync("/api/mfg/autofeeder",feeder);
+                if(!result.Successful) throw new InvalidOperationException(result.ErrorMessage);
+                var read=await _restClient.GetAsync<DetailResponse<AutoFeeder>>($"/api/mfg/autofeeder/{feeder.Id}");
+                var saved=read.Result?.Model;
+                if(!read.Successful || saved?.PocketPresenceContext!=context ||
+                    TapePocketPresence.Distance(occupied?saved.PocketOccupiedAppearance:saved.PocketEmptyAppearance,_verifiedAppearance)>0.000001)
+                    throw new InvalidOperationException("Server did not retain presence reference. Update manufacturing API models and reload.");
+            }
+            catch
+            {
+                feeder.PocketPresenceContext=oldContext; feeder.PocketOccupiedAppearance=oldOccupied; feeder.PocketEmptyAppearance=oldEmpty;
+                throw;
+            }
+            var separation=TapePocketPresence.Distance(feeder.PocketOccupiedAppearance,feeder.PocketEmptyAppearance);
+            PlacementStatus=$"{(occupied?"Occupied":"Empty")} appearance saved. "+
+                (!TapePocketPresence.Valid(feeder.PocketOccupiedAppearance)||!TapePocketPresence.Valid(feeder.PocketEmptyAppearance)
+                    ? "Teach the other state." : separation<TapePocketPresence.MinimumSeparation
+                    ? "References overlap; adjust lighting or inspect the labels." : $"Reference separation {separation:F3}; validate with fresh examples.");
+        }
         private async Task SaveVerifiedPickupAsync(IMachine machine,AutoFeeder feeder,Action check)
         {
             check();
@@ -821,6 +881,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var oldId=feeder.TapeCalibrationFeederId;
             var oldSlot=feeder.TapeCalibrationSlot;
             var oldRotation=feeder.TapeCalibrationRailRotation;
+            var oldLandmark=feeder.TapeCalibrationFiducialOffset;
             try
             {
                 feeder.TapeHoleOffset=holeOffset;
@@ -829,18 +890,26 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 feeder.TapeCalibrationFeederId=feeder.FeederId;
                 feeder.TapeCalibrationSlot=feeder.Slot;
                 feeder.TapeCalibrationRailRotation=_proposalRotation;
+                feeder.TapeCalibrationFiducialOffset=new Point2D<double>(feeder.FiducialOffset.X,feeder.FiducialOffset.Y);
                 var result=await _restClient.PutAsync("/api/mfg/autofeeder",feeder);
                 if(!result.Successful) throw new InvalidOperationException(result.ErrorMessage);
+                var read=await _restClient.GetAsync<DetailResponse<AutoFeeder>>($"/api/mfg/autofeeder/{feeder.Id}");
+                var saved=read.Result?.Model;
+                if(!read.Successful || !HasSavedTapeGeometry(saved) ||
+                    BoardRigidTransform.Distance(saved.TapeHoleOffset,holeOffset)>0.000001 ||
+                    BoardRigidTransform.Distance(saved.PickOffset,pickupOffset)>0.000001)
+                    throw new InvalidOperationException("Server did not retain tape calibration. Update manufacturing API models and reload; save outcome may be partial.");
             }
             catch
             {
                 feeder.TapeHoleOffset=oldHole; feeder.PickOffset=oldPickup;
                 feeder.TapeCalibrationComponentId=oldComponent; feeder.TapeCalibrationFeederId=oldId;
                 feeder.TapeCalibrationSlot=oldSlot; feeder.TapeCalibrationRailRotation=oldRotation;
+                feeder.TapeCalibrationFiducialOffset=oldLandmark;
                 throw;
             }
             ClearPickupProposal();
-            PlacementStatus="Tape reference and pickup offsets saved; presence UNKNOWN; no pickup authorized.";
+            PlacementStatus="Tape reference and pickup offsets saved; "+PresenceSummary(_verifiedPresence)+".";
         }
         private IMachine _proposalMachine;
         private AutoFeeder _proposalFeeder;
@@ -887,6 +956,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var machine=Machine;
             var feeder=Current;
             _verifiedPocket=null;
+            _verifiedAppearance=null;
+            _verifiedPresence=PocketPresenceDecision.Ambiguous;
+            _verifiedPresenceContext=null;
             var expected=validateOnly ? FindPickLocation().Result : _proposedPickup;
             var approach=new Point2D<double>(expected.X,expected.Y);
             var package=CurrentComponentPackage;
@@ -979,8 +1051,40 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         if(residual<=(inSequence ? 0.20 : PocketCalibrationObservation.CenterToleranceMm))
                         {
                             _verifiedPocket=target;
+                            _verifiedPresenceContext=PresenceContext(machine,feeder);
+                            // Three distinct real frames, all at the verified position.
+                            // No occupancy decision based solely on an outline.
+                            var samples=new System.Collections.Generic.List<double[]>();
+                            var lastAt=DateTimeOffset.MinValue;
+                            var presenceClock=System.Diagnostics.Stopwatch.StartNew();
+                            while(samples.Count<3 && presenceClock.ElapsedMilliseconds<1200)
+                            {
+                                Check(); light.ThrowIfInvalid();
+                                var fresh=capture.LatestPocketCalibration;
+                                if(!machine.Busy && fresh!=null && fresh.CapturedAtUtc>lastAt &&
+                                    TapePocketPresence.Valid(fresh.Appearance) &&
+                                    PocketCalibrationObservation.TryTarget(fresh,epoch,settled,DateTimeOffset.UtcNow,
+                                        camera.Id.ToString(),profile.Key,scale,profile.StabilizationCount,after.Result,approach,
+                                        machine.Settings.WorkAreaSize,out var freshTarget,out _) &&
+                                    BoardRigidTransform.Distance(freshTarget,target)<=0.075)
+                                {
+                                    samples.Add(fresh.Appearance);
+                                    lastAt=fresh.CapturedAtUtc;
+                                }
+                                if(samples.Count<3) await Task.Delay(40);
+                            }
+                            if(samples.Count==3 && samples.All(a=>samples.All(b=>TapePocketPresence.Distance(a,b)<=0.045)))
+                            {
+                                _verifiedAppearance=Enumerable.Range(0,TapePocketPresence.FeatureCount).Select(i=>samples.Average(a=>a[i])).ToArray();
+                                if(feeder.PocketPresenceContext==_verifiedPresenceContext)
+                                {
+                                    var first=TapePocketPresence.Evaluate(samples[0],feeder.PocketOccupiedAppearance,feeder.PocketEmptyAppearance);
+                                    if(samples.All(s=>TapePocketPresence.Evaluate(s,feeder.PocketOccupiedAppearance,feeder.PocketEmptyAppearance)==first))
+                                        _verifiedPresence=first;
+                                }
+                            }
                             var measuredOffset=target-_proposalLandmark;
-                            PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. Presence not verified.";
+                            PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. {PresenceSummary(_verifiedPresence)}.";
                             break;
                         }
                         if(validateOnly) throw new InvalidOperationException($"Pocket outside validation tolerance ({residual:F3} mm); recalibrate.");
@@ -1256,6 +1360,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public RelayCommand CalibratePickupCommand { get; }
         public RelayCommand CalibrateFeederCommand { get; }
         public RelayCommand ValidateFeederCommand { get; }
+        public RelayCommand TeachOccupiedCommand { get; }
+        public RelayCommand TeachEmptyCommand { get; }
         public RelayCommand TurnOffPreviewLightCommand { get; }
 
         public async void GoToFeederFiducial()

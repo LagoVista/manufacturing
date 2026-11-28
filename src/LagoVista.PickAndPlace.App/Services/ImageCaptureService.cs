@@ -100,6 +100,42 @@ namespace LagoVista.PickAndPlace.App.Services
             return System.Threading.Interlocked.Increment(ref _pocketObservationEpoch);
         }
 
+        // Sample the interior of the detected pocket in the original camera
+        // image, not its thresholded outline. 5 x 3 tiles, 9 samples each.
+        // Mirror back to source coordinates; keep a canonical long-axis direction.
+        private static double[] SamplePocketAppearance(Image<Bgr,byte> image, RotatedRect rect, MachineCamera camera)
+        {
+            var width=rect.Size.Width;
+            var height=rect.Size.Height;
+            var angle=(double)rect.Angle;
+            if(width<height) { var tmp=width; width=height; height=tmp; angle+=90; }
+            angle=((angle+90)%180+180)%180-90;
+            if(width<12 || height<12 || !double.IsFinite(angle)) return null;
+            var radians=angle*Math.PI/180;
+            var cos=Math.Cos(radians); var sin=Math.Sin(radians);
+            var values=new double[TapePocketPresence.FeatureCount];
+            for(int row=0;row<3;row++)
+                for(int col=0;col<5;col++)
+                {
+                    double sum=0;
+                    for(int sy=0;sy<3;sy++)
+                        for(int sx=0;sx<3;sx++)
+                        {
+                            var u=((col+(sx+.5)/3)/5-.5)*width*.86;
+                            var v=((row+(sy+.5)/3)/3-.5)*height*.78;
+                            var x=(int)Math.Round(rect.Center.X+u*cos-v*sin);
+                            var y=(int)Math.Round(rect.Center.Y+u*sin+v*cos);
+                            if(camera.MirrorXAxis) x=image.Width-1-x;
+                            if(camera.MirrorYAxis) y=image.Height-1-y;
+                            if(x<0||x>=image.Width||y<0||y>=image.Height) return null;
+                            var pixel=image[y,x];
+                            sum+=(pixel.Blue*.114+pixel.Green*.587+pixel.Red*.299)/255.0;
+                        }
+                    values[row*5+col]=sum/9;
+                }
+            return values;
+        }
+
         public bool? FeederBarcodeVertical { get; set; }
         private double _lastBrightness = -9999;
         private double _lastFocus = -9999;
@@ -1506,7 +1542,8 @@ namespace LagoVista.PickAndPlace.App.Services
                                                             var rect = candidates[0];
                                                             var offset = rect.OffsetPixels;
                                                             pocket = new PocketCalibrationObservation(pocketEpoch,capturedAt,capturedCamera.Id.ToString(),
-                                                                capturedProfile.Key,capturedScale,offset.X,offset.Y,rect.FoundCount,componentExpectation);
+                                                                capturedProfile.Key,capturedScale,offset.X,offset.Y,rect.FoundCount,componentExpectation,
+                                                                SamplePocketAppearance(resized,rect.RotatedRect,capturedCamera));
                                                         }
                                                     }
                                                     System.Threading.Volatile.Write(ref _latestPocketCalibration,pocket);
