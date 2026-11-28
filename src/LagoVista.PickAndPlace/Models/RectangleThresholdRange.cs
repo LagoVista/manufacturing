@@ -14,18 +14,28 @@ namespace LagoVista.PickAndPlace.Models
         public double Length { get; }
         public double Width { get; }
         public double Angle { get; }
+        public bool HasConsistentCenter(RectangleThresholdSample other)
+            => Math.Sqrt(Math.Pow(X-other.X,2)+Math.Pow(Y-other.Y,2)) <= 0.075;
+
         public bool IsConsistentWith(RectangleThresholdSample other,bool requireAngle)
         {
             var angle=Math.Abs(Angle-other.Angle)%180;
             angle=Math.Min(angle,180-angle);
-            return Math.Sqrt(Math.Pow(X-other.X,2)+Math.Pow(Y-other.Y,2))<=0.075 &&
-                Math.Abs(Length-other.Length)<=0.15 && Math.Abs(Width-other.Width)<=0.15 &&
+            // Pocket edges expand/shrink as threshold changes. Once each candidate
+            // passes its package size gate, allow modest edge growth while retaining
+            // strict center agreement. Body inspection keeps the tighter dimension gate.
+            var dimensionTolerance = requireAngle ? 0.15 : 0.25;
+            return HasConsistentCenter(other) &&
+                Math.Abs(Length-other.Length)<=dimensionTolerance && Math.Abs(Width-other.Width)<=dimensionTolerance &&
                 (!requireAngle || angle<=5);
         }
     }
 
     public sealed class RectangleThresholdRange
     {
+        public const int SweepStep = 8;
+        public static IEnumerable<int> SweepThresholds => Enumerable.Range(1,31).Select(n=>n*SweepStep);
+
         public int Minimum { get; private set; }
         public int Maximum { get; private set; }
         public RectangleThresholdSample Selected { get; private set; }
@@ -52,6 +62,9 @@ namespace LagoVista.PickAndPlace.Models
             if(runs.Count==0) return null;
             var best=runs.OrderByDescending(x=>x.Count).First();
             var middle=best[best.Count/2];
+            // Overlapping runs may be different-length subsets of the same plateau.
+            // Distinct robust runs must agree with the chosen target, not merely
+            // have a similarly sized rectangle somewhere else in the image.
             if(runs.Any(x=>!x[x.Count/2].IsConsistentWith(middle,requireAngle))) return null;
             return new RectangleThresholdRange{Minimum=best[0].Threshold,Maximum=best[best.Count-1].Threshold,Selected=middle};
         }

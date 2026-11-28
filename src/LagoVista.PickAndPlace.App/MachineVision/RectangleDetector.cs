@@ -40,11 +40,17 @@ namespace LagoVista.PickAndPlace.App.MachineVision
         private ComponentRectangleExpectation _activeExpectation;
         private int? _lastPocketThreshold;
         private RectangleThresholdRange _lastPocketRange;
+        private RectangleThresholdSample _pocketTrackAnchor;
+        private long _nextPocketSweepTicks;
         public string LatestComponentDiagnostic { get; private set; }
 
         public void FindRectangles(IMVImage<IInputOutputArray> input, MachineCamera camera, System.Drawing.Size size, ComponentRectangleExpectation componentExpectation = null)
         {
             BeginFrame(componentExpectation);
+            // Manual processing invalidates any previous automatic acquisition.
+            _lastPocketThreshold = null;
+            _lastPocketRange = null;
+            _nextPocketSweepTicks = 0;
             var profile = camera.CurrentVisionProfile;
             PrepareEdges(input.Image, _edges, camera.CurrentVisionProfile, camera.EffectivePixelsPerMM, componentExpectation);
 
@@ -260,26 +266,34 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             if(_lastPocketThreshold.HasValue)
             {
                 var candidate=Evaluate(_lastPocketThreshold.Value,out var diagnostic);
-                if(candidate.HasValue)
+                if(candidate.HasValue && _lastPocketRange != null &&
+                    _pocketTrackAnchor != null &&
+                    ToSample(_lastPocketThreshold.Value,candidate.Value,scale,size)
+                        .IsConsistentWith(_pocketTrackAnchor,!expectation.IsPocket))
                 {
                     PublishComponentRectangle(candidate,camera,size,expectation,diagnostic);
-                    LatestComponentDiagnostic+=$" / RANGE {_lastPocketRange.Minimum}-{_lastPocketRange.Maximum}";
+                    LatestComponentDiagnostic+=$" / TRACK RANGE {_lastPocketRange.Minimum}-{_lastPocketRange.Maximum}";
                     return _lastPocketThreshold.Value;
                 }
-                _lastPocketThreshold=null;
-                _lastPocketRange=null;
+                // Never keep a track after a missing or shifted target.
+                Reset();
             }
-            var seed=(int)Math.Round(Math.Max(8,Math.Min(248,otsu))/8)*8;
-            var manual=(int)Math.Round(profile.PrimaryThreshold*255/100.0/8)*8;
-            var thresholds=Enumerable.Range(1,31).Select(n=>n*8)
-                .Where(t=>Math.Abs(t-seed)<=32 || Math.Abs(t-manual)<=16).ToList();
+            var seed=double.IsFinite(otsu) ? (int)Math.Round(Math.Max(8,Math.Min(248,otsu))/8)*8 : 128;
+            // Acquisition uses exactly the same thresholds as the in-app tool.
+            // Limit failed full sweeps to avoid saturating the live capture loop.
+            if (Stopwatch.GetTimestamp() < _nextPocketSweepTicks)
+            {
+                Evaluate(seed,out var waiting);
+                PublishComponentRectangle(null,camera,size,expectation,"REACQUIRING / "+waiting);
+                return seed;
+            }
             var samples=new List<RectangleThresholdSample>();
-            foreach(var threshold in thresholds)
+            foreach(var threshold in RectangleThresholdRange.SweepThresholds)
             {
                 var candidate=Evaluate(threshold,out _);
                 samples.Add(candidate.HasValue?ToSample(threshold,candidate.Value,scale,size):null);
             }
-            var range=RectangleThresholdRange.Select(samples,8,!expectation.IsPocket);
+            var range=RectangleThresholdRange.Select(samples,RectangleThresholdRange.SweepStep,!expectation.IsPocket);
             if(range!=null)
             {
                 var chosen=Evaluate(range.Selected.Threshold,out var diagnostic);
@@ -288,10 +302,11 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                     _lastPocketRange=range;
                     _lastPocketThreshold=range.Selected.Threshold;
                     PublishComponentRectangle(chosen,camera,size,expectation,diagnostic);
-                    LatestComponentDiagnostic+=$" / RANGE {range.Minimum}-{range.Maximum}";
+                    LatestComponentDiagnostic+=$" / ACQUIRED RANGE {range.Minimum}-{range.Maximum}";
                     return range.Selected.Threshold;
                 }
             }
+            _nextPocketSweepTicks = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
             Evaluate(seed,out var failure);
             PublishComponentRectangle(null,camera,size,expectation,"NO STABLE RANGE / "+failure);
             return seed;
@@ -350,6 +365,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             if (!candidate.HasValue)
             {
                 FoundRectangles.Clear();
+                _pocketTrackAnchor = null;
                 LatestComponentDiagnostic = diagnostic;
                 return;
             }
@@ -358,18 +374,21 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             var profile = camera.CurrentVisionProfile;
             var chosen = candidate.Value;
             var previous = FoundRectangles.FirstOrDefault();
-            // One sample per frame; clear when the selected contour jumps.
+            // One sample per real frame, anchored to the first observation so
+            // gradual drift cannot accumulate into a falsely stable pocket.
+            var sample = ToSample(0,chosen,scale,size);
             if (previous == null || previous.Iteration != _iteration-1 ||
-                Math.Sqrt(Math.Pow(previous.RotatedRect.Center.X-chosen.Center.X,2)+
-                          Math.Pow(previous.RotatedRect.Center.Y-chosen.Center.Y,2))/scale > 0.20)
+                _pocketTrackAnchor == null ||
+                !sample.IsConsistentWith(_pocketTrackAnchor,!expectation.IsPocket))
             {
                 FoundRectangles.Clear();
                 previous = new MVLocatedRectangle(camera.CameraType.Value,center,scale,profile.ErrorToleranceMM,profile.StabilizationCount);
                 FoundRectangles.Add(previous);
+                _pocketTrackAnchor = sample;
             }
             previous.Iteration = _iteration;
             previous.Add(chosen);
-            LatestComponentDiagnostic = $"{expectation.TargetLabel} {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} / N={previous.FoundCount}";
+            LatestComponentDiagnostic = $"{expectation.TargetLabel} {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} / {(previous.Stabilized ? "STABLE" : "ACQUIRING")} N={previous.FoundCount}";
         }
 
         public ObservableCollection<MVLocatedRectangle> FoundRectangles { get => _foundRectangles; }
@@ -381,6 +400,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             FoundRectangles.Clear();
             _lastPocketThreshold = null;
             _lastPocketRange = null;
+            _pocketTrackAnchor = null;
+            _nextPocketSweepTicks = 0;
         }
     }
 }

@@ -99,7 +99,7 @@ namespace LagoVista.PickAndPlace.App.Views
             {
                 Status.Text="Evaluating 31 thresholds on the same frame...";
                 var rows=await Task.Run(()=>Evaluate(bytes,profile,scale,mx,my,expectation));
-                var range=RectangleThresholdRange.Select(rows.Select(r=>r.Sample).ToList(),8,!expectation.IsPocket);
+                var range=RectangleThresholdRange.Select(rows.Select(r=>r.Sample).ToList(),RectangleThresholdRange.SweepStep,!expectation.IsPocket);
                 Trials.ItemsSource=rows;
                 var selected=range==null ? rows.FirstOrDefault(r=>r.Sample!=null) : rows.First(r=>r.Threshold==range.Selected.Threshold);
                 if(selected!=null) Trials.SelectedItem=selected;
@@ -127,7 +127,7 @@ namespace LagoVista.PickAndPlace.App.Views
             if(profile.Invert) CvInvoke.BitwiseNot(gray,gray);
             var rows=new List<Trial>();
             using var edges=new UMat();
-            for(int t=8;t<=248;t+=8)
+            foreach(var t in RectangleThresholdRange.SweepThresholds)
             {
                 var rect=RectangleDetector.EvaluateThreshold(gray,edges,profile,scale,gray.Size,expectation,t,out var reason);
                 using var preview=new UMat(); CvInvoke.CvtColor(edges,preview,ColorConversion.Gray2Bgr);
