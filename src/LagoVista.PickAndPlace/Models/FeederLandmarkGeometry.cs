@@ -32,7 +32,15 @@ namespace LagoVista.PickAndPlace.Models
 
         public static Dot Find(IReadOnlyList<Dot> dots,double x,double y,double radius,double scale,
             double minimumCenterRadiusMm,double maximumCenterRadiusMm,double? centerDiameterMm=null,
-            double? sideDiameterMm=null,double? centerToSideSpacingMm=null, out string diagnostic)
+            double? sideDiameterMm=null,double? centerToSideSpacingMm=null)
+        {
+            return Find(dots, x, y, radius, scale, minimumCenterRadiusMm, maximumCenterRadiusMm,
+                out _, centerDiameterMm, sideDiameterMm, centerToSideSpacingMm);
+        }
+
+        public static Dot Find(IReadOnlyList<Dot> dots,double x,double y,double radius,double scale,
+            double minimumCenterRadiusMm,double maximumCenterRadiusMm, out string diagnostic,
+            double? centerDiameterMm=null, double? sideDiameterMm=null,double? centerToSideSpacingMm=null)
         {
             if (dots==null || dots.Count<3 || dots.Count>64 || !Finite(x) || !Finite(y) ||
                 !Positive(radius) || !Positive(scale) || !Positive(minimumCenterRadiusMm) ||

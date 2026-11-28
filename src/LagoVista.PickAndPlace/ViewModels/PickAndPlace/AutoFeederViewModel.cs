@@ -893,6 +893,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         protected override void RaiseCanExecuteChanged()
         {
             base.RaiseCanExecuteChanged();
+            RaisePropertyChanged(nameof(ActiveVisionProfileSummary));
             RaisePropertyChanged(nameof(PlacementBusy));
             RaisePropertyChanged(nameof(LandmarkResult));
             RaisePropertyChanged(nameof(HasPlacementCandidate));

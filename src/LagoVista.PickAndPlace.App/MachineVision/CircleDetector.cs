@@ -249,9 +249,11 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             VisionProfile profile, CircleF search, System.Drawing.Size size, out string diagnostic)
         {
             var dots = new System.Collections.Generic.List<FeederLandmarkGeometry.Dot>();
+            var contourCount = 0;
             using (var contours = new VectorOfVectorOfPoint())
             {
                 CvInvoke.FindContours(input.Image, contours, null, RetrType.External, ChainApproxMethod.ChainApproxSimple);
+                contourCount = contours.Size;
                 for (var i=0;i<contours.Size;i++)
                 {
                     using (var contour=contours[i])
@@ -272,9 +274,9 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             }
             var center=FeederLandmarkGeometry.Find(dots,search.Center.X,search.Center.Y,search.Radius,
                 camera.EffectivePixelsPerMM,profile.HoughCirclesMinRadius,profile.HoughCirclesMaxRadius,
-                profile.FeederLandmarkCenterDotDiameterMm,profile.FeederLandmarkSideDotDiameterMm,
-                profile.FeederLandmarkCenterToSideSpacingMm, out diagnostic);
-            diagnostic = $"ROI R={search.Radius:F0}px; {contours.Size} contours; {diagnostic}";
+                out diagnostic, profile.FeederLandmarkCenterDotDiameterMm,profile.FeederLandmarkSideDotDiameterMm,
+                profile.FeederLandmarkCenterToSideSpacingMm);
+            diagnostic = $"ROI R={search.Radius:F0}px; {contourCount} contours; {diagnostic}";
             return center==null ? (CircleF?)null : new CircleF(
                 new System.Drawing.PointF((float)center.X,(float)center.Y),(float)center.Radius);
         }
