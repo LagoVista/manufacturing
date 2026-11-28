@@ -32,6 +32,10 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
                 () => Profile?.PixelsPerMM.HasValue == true);
             SaveCommand = new RelayCommand(async () => await SaveAsync());
             AutoTuneNozzleCommand = new RelayCommand(async () => await AutoTuneNozzleAsync());
+            PreviewTopLightCommand = CreateCommand(async () => await PreviewTopLightAsync(),
+                () => Machine?.Connected == true && Camera?.CameraType?.Value == CameraTypes.Position);
+            TurnOffTopLightCommand = CreateCommand(TurnOffTopLight,
+                () => Machine?.Connected == true && Camera?.CameraType?.Value == CameraTypes.Position);
             SetInspectionHeight = new RelayCommand(() =>
             {
                 Profile.DetectionHeight = Machine.MachinePosition.Z;
@@ -51,6 +55,72 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
         }
 
         public RelayCommand AutoTuneNozzleCommand { get; }
+        public RelayCommand PreviewTopLightCommand { get; }
+        public RelayCommand TurnOffTopLightCommand { get; }
+
+        private string _topLightPreviewStatus = "Top light preview is independent of the saved profile preference.";
+        public string TopLightPreviewStatus
+        {
+            get => _topLightPreviewStatus;
+            private set => Set(ref _topLightPreviewStatus, value);
+        }
+
+        private async Task PreviewTopLightAsync()
+        {
+            var machine = Machine;
+            var camera = Camera;
+            if (machine?.Connected != true || camera?.CameraType?.Value != CameraTypes.Position)
+            {
+                TopLightPreviewStatus = "Connect the machine and select the position camera first.";
+                return;
+            }
+
+            var capture = machine.PositionImageCaptureService;
+            if (capture == null || !ReferenceEquals(capture.Camera, camera))
+            {
+                TopLightPreviewStatus = "The live position-camera capture service is unavailable.";
+                return;
+            }
+
+            try
+            {
+                TopLightPreviewStatus = "Checking for a live camera frame...";
+                var ready = await capture.EnsureCaptureReadyAsync();
+                if (!ready.Successful)
+                {
+                    TopLightPreviewStatus = "Camera not ready: " + ready.ErrorMessage;
+                    return;
+                }
+
+                // Existing explicit manual preview lease: ON now, automatic OFF
+                // after 30 seconds. Does not modify/save VisionProfile.LightOn.
+                machine.TopLightOn = true;
+                await Task.Delay(100);
+                TopLightPreviewStatus = machine.TopLightOn
+                    ? "TOP LIGHT ON — 30-second safety timeout. Use Turn Light Off to stop sooner."
+                    : "Top-light ON was not retained. Check machine status for a transport error.";
+            }
+            catch (Exception ex)
+            {
+                TopLightPreviewStatus = "Top-light preview failed: " + ex.Message;
+                machine.AddStatusMessage(StatusMessageTypes.Warning, TopLightPreviewStatus);
+            }
+        }
+
+        private void TurnOffTopLight()
+        {
+            try
+            {
+                Machine.TopLightOn = false;
+                TopLightPreviewStatus = "Top light OFF.";
+            }
+            catch (Exception ex)
+            {
+                TopLightPreviewStatus = "Top-light OFF failed: " + ex.Message;
+                Machine?.AddStatusMessage(StatusMessageTypes.Warning, TopLightPreviewStatus);
+            }
+        }
+
         private bool _nozzleTuneRunning;
 
         private async Task AutoTuneNozzleAsync()

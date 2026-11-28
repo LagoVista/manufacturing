@@ -29,6 +29,9 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         RelayCommand SaveCommand { get; }
         RelayCommand AutoTuneNozzleCommand { get; }
         string NozzleTuneStatus { get; }
+        RelayCommand PreviewTopLightCommand { get; }
+        RelayCommand TurnOffTopLightCommand { get; }
+        string TopLightPreviewStatus { get; }
         RelayCommand CopyVisionProfileFromDefaultCommand { get; }
         RelayCommand SetInspectionHeight { get; }
         EntityHeader CustomProfile { get; set; }

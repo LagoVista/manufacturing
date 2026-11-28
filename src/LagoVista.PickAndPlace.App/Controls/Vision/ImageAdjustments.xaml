@@ -364,8 +364,11 @@
             </TabItem>
             <TabItem Header="Lights">
                 <StackPanel>
-                    <Label>Light On</Label>
-                    <CheckBox IsChecked="{Binding Profile.LightOn, Mode=TwoWay}"></CheckBox>
+                    <Label>Automatic Capture Lighting Preference</Label>
+                    <CheckBox Content="Use illumination during automatic camera acquisitions"
+                              IsChecked="{Binding Profile.LightOn, Mode=TwoWay}"/>
+                    <TextBlock Text="This is a saved profile preference, not a manual LED switch. Use Preview Top Light above to illuminate the camera now."
+                               TextWrapping="Wrap" Margin="4,4,4,10" FontSize="13"/>
                     <Label>Red</Label>
                     <Slider Maximum="255" Value="{Binding Profile.LightRed, Mode=TwoWay}" />
                     <Label>Green</Label>
