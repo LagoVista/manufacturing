@@ -108,12 +108,19 @@
                 <StackPanel Grid.Row="2" Margin="0,8,0,8">
                   <WrapPanel>
                     <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
+                    <Button Content="Light OFF" Command="{Binding TurnOffPreviewLightCommand}" Style="{StaticResource WorkbenchButton}"/>
+                    <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}" Foreground="#D6E4F2" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </WrapPanel>
                   <Border Background="#263342" CornerRadius="5" Padding="8" Margin="0,4,0,4">
                     <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed"/>
-                      <Style.Triggers><DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.Key}" Value="feederlandmark"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.Key}" Value="feederlandmark"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.Key}" Value="tapeholewhite"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.Key}" Value="tapeholeblack"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.Key}" Value="tapeholeclear"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                      </Style.Triggers>
                     </Style></Border.Style>
                     <StackPanel>
                       <StackPanel.Style><Style TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
@@ -229,8 +236,11 @@
                     <Button Content="Save Feeder Offset" Command="{Binding SavePlacementCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="{Binding RailReferenceCandidateText}" FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,8,0,4"/>
                     <Button Content="Save Rail Reference" Command="{Binding SaveRailReferenceCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
-                    <TextBlock Text="02  Part presentation" FontSize="14" Margin="0,6,0,0"/>
-                    <TextBlock Text="Go to Calibrated Pickup, inspect raw and contour views, and tune the tape profile. Detection preview only; no automatic pick or presence decision." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <TextBlock Text="02  Tape-hole reference (0805 / 8 mm)" FontSize="14" Margin="0,6,0,0"/>
+                    <TextBlock Text="Go to Calibrated Pickup, then inspect the sprocket hole using the tape-color circle profile. Select the intended pocket geometrically; do not infer presence from a circle or rectangle." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <Button Content="Inspect Tape Hole" Command="{Binding InspectTapeHoleCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,8,0,4"/>
+                    <TextBlock Text="03  Part presentation (after tape reference)" FontSize="14" Margin="0,6,0,0"/>
+                    <TextBlock Text="Go to Calibrated Pickup again to return to the part-profile preview. Pickup calibration and presence verification are not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                   </StackPanel></Border>
                 </StackPanel>
               </ScrollViewer>

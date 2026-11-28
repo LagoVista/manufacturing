@@ -53,6 +53,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             GoToCalculatedPickupCommand = CreateCommand(async () => await NavigateGeometryAsync(GeometryTarget.Pickup), CanNavigateGeometry);
             RefreshGeometryCommand = CreateCommand(async () => await LoadNominalGeometryAsync(Current, true), () => !PlacementBusy);
             PreviewGeometryCommand = CreateCommand(async () => await PreviewGeometryAsync(), CanNavigateGeometry);
+            InspectTapeHoleCommand = CreateCommand(async () => await InspectTapeHoleAsync(), CanNavigateGeometry);
+            TurnOffPreviewLightCommand = CreatedMachineConnectedCommand(() => Machine.TopLightOn = false, () => !PlacementBusy);
             GoToPickLocationCommand = CreatedMachineConnectedCommand(GoToPickLocation, () => Current != null && !_placementRunning && !_saving);
 
             InitializeFeederCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(null), CanTestConfigured);
@@ -502,11 +504,17 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // Use the tape-color profiles for supervised commissioning. Do not
         // change the working landmark profile or start the legacy auto-jog handler.
-        private void ActivatePickupVision(IMachine machine)
+        private TapeColors PickupTapeColor()
         {
             var color = CurrentComponentPackage?.TapeColor?.Value ?? TapeColors.White;
             if (!EntityHeader.IsNullOrEmpty(CurrentComponent?.TapeColor))
                 color = CurrentComponent.TapeColor.Value;
+            return color;
+        }
+
+        private void ActivatePickupVision(IMachine machine)
+        {
+            var color = PickupTapeColor();
             var key = color == TapeColors.Black ? VisionProfile.VisionProfile_PartInBlackTape :
                 color == TapeColors.Clear ? VisionProfile.VisionProfile_PartInClearTape :
                 VisionProfile.VisionProfile_PartInWhiteTape;
@@ -591,6 +599,50 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             finally { _placementRunning = false; NotifyGeometryChanged(); RaiseCanExecuteChanged(); }
         }
 
+        // Inspection only: the operator selects the physical sprocket hole.
+        // No feeder advance, camera move, or calibration persistence is allowed here.
+        private async Task InspectTapeHoleAsync()
+        {
+            if (!CanNavigateGeometry()) return;
+            var machine = Machine;
+            var feeder = Current;
+            _placementRunning = true;
+            RaiseCanExecuteChanged();
+            try
+            {
+                await WaitGeometryIdleAsync(machine, feeder);
+                var capture = machine.PositionImageCaptureService;
+                if (capture?.Camera?.CameraType?.Value != CameraTypes.Position ||
+                    machine.CurrentMachineToolHead != null)
+                    throw new InvalidOperationException("Navigate to the pickup with the position camera first.");
+                var color = PickupTapeColor();
+                var key = color == TapeColors.Black ? VisionProfile.VisionProfile_TapeHoleBlackTape :
+                    color == TapeColors.Clear ? VisionProfile.VisionProfile_TapeHoleClearTape :
+                    VisionProfile.VisionProfile_TapeHoleWhiteTape;
+                machine.SetVisionProfile(CameraTypes.Position, key);
+                var profile = capture.Camera.CurrentVisionProfile;
+                if (profile?.Key != key)
+                    throw new InvalidOperationException("Tape-hole profile unavailable: " + key);
+                profile.FindCircles = true;
+                profile.FindRectangles = false;
+                profile.PerformShapeDetection = true;
+                profile.ApplyThreshold = true;
+                capture.ResetDetections();
+                var ready = await capture.EnsureCaptureReadyAsync();
+                if (!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
+                await WaitGeometryIdleAsync(machine, feeder);
+                machine.TopLightOn = true;
+                PlacementStatus = "Tape-hole inspection: identify the 1.5 mm sprocket hole. Adjust threshold and inspect the circle. No pickup correction measured or saved.";
+            }
+            catch (Exception ex)
+            {
+                if (machine?.Connected == true)
+                    try { machine.TopLightOn = false; } catch (Exception lightError) { machine.AddStatusMessage(StatusMessageTypes.Warning, lightError.Message); }
+                PlacementStatus = "Tape-hole inspection unavailable: " + ex.Message;
+            }
+            finally { _placementRunning = false; RaiseCanExecuteChanged(); }
+        }
+
         private async Task PreviewGeometryAsync()
         {
             if (!CanNavigateGeometry()) return;
@@ -620,6 +672,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public RelayCommand GoToCalculatedPickupCommand { get; }
         public RelayCommand RefreshGeometryCommand { get; }
         public RelayCommand PreviewGeometryCommand { get; }
+        public RelayCommand InspectTapeHoleCommand { get; }
+        public RelayCommand TurnOffPreviewLightCommand { get; }
 
         public async void GoToFeederFiducial()
         {
