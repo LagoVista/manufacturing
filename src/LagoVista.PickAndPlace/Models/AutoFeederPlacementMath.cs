@@ -52,6 +52,22 @@ namespace LagoVista.PickAndPlace.Models
             return BoardRigidTransform.Valid(hole);
         }
 
+        // Inverse of the V1 approach: choose the pocket on the same phase
+        // as the original nominal pickup. A centered hole is not proof of presence.
+        public static bool TryPickupFromTapeHole(Point2D<double> hole, FeederRotations rotation,
+            Point2D<double> workArea, out Point2D<double> pickup)
+        {
+            pickup = null;
+            if (!BoardRigidTransform.InWorkArea(hole, workArea) ||
+                (rotation != FeederRotations.Zero && rotation != FeederRotations.OneEighty))
+                return false;
+            var sign = rotation == FeederRotations.Zero ? 1 : -1;
+            var candidate = new Point2D<double>(hole.X + sign * 3.5, hole.Y - sign * 2.0);
+            if (!BoardRigidTransform.InWorkArea(candidate, workArea)) return false;
+            pickup = candidate;
+            return true;
+        }
+
         public static bool TryBackfillFirstSlot(Point2D<double> oldOrigin, Point2D<double> measuredOffset,
             Point2D<double> nominalOffset, int slot, int firstSlot, Point2D<double> workArea, out Point2D<double> origin)
         {

@@ -55,6 +55,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             PreviewGeometryCommand = CreateCommand(async () => await PreviewGeometryAsync(), CanNavigateGeometry);
             InspectTapeHoleCommand = CreateCommand(async () => await InspectTapeHoleAsync(), CanNavigateGeometry);
             GoToTapeHoleCommand = CreateCommand(async () => await NavigateGeometryAsync(GeometryTarget.TapeHole), CanNavigateGeometry);
+            CenterTapeHoleCommand = CreateCommand(async () => await MeasureTapeHoleAsync(true), CanNavigateGeometry);
+            CalculatePickupCommand = CreateCommand(async () => await MeasureTapeHoleAsync(false), CanNavigateGeometry);
+            GoToProposedPickupCommand = CreateCommand(async () => await NavigateGeometryAsync(GeometryTarget.ProposedPickup), () => CanNavigateGeometry() && ProposedPickupValid());
             TurnOffPreviewLightCommand = CreatedMachineConnectedCommand(() => Machine.TopLightOn = false, () => !PlacementBusy);
             GoToPickLocationCommand = CreatedMachineConnectedCommand(GoToPickLocation, () => Current != null && !_placementRunning && !_saving);
 
@@ -305,7 +308,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // Geometry diagnostics deliberately use the same production origin and
         // offset functions as calibration/pickup. No motion on selection.
-        private enum GeometryTarget { RailReference, SlotOrigin, Fiducial, Pickup, TapeHole }
+        private enum GeometryTarget { RailReference, SlotOrigin, Fiducial, Pickup, TapeHole, ProposedPickup }
 
         private static string FormatGeometry(Point2D<double> point) =>
             BoardRigidTransform.Valid(point) ? $"X {point.X:F3}   Y {point.Y:F3}" : "Unavailable";
@@ -477,6 +480,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         : InvokeResult<Point2D<double>>.FromError("Rail reference unavailable.");
                 case GeometryTarget.SlotOrigin: return GetCurrentFeederOrigin();
                 case GeometryTarget.Fiducial: return UseCalculatedGeometry ? FindNominalGeometry(false) : FindFeederFiducial();
+                case GeometryTarget.ProposedPickup:
+                    return ProposedPickupValid() ? InvokeResult<Point2D<double>>.Create(_proposedPickup) :
+                        InvokeResult<Point2D<double>>.FromError("No current tape-hole pickup proposal. Calculate pickup again.");
                 case GeometryTarget.TapeHole:
                     var pickup = GeometryPoint(GeometryTarget.Pickup);
                     var rotation = GetRail()?.Rotation?.Value;
@@ -575,7 +581,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var capture = machine.PositionImageCaptureService;
                 if (capture?.Camera?.CameraType?.Value != CameraTypes.Position)
                     throw new InvalidOperationException("Position camera unavailable.");
-                if (target == GeometryTarget.Pickup)
+                if (target != GeometryTarget.ProposedPickup) ClearPickupProposal();
+                if (target == GeometryTarget.Pickup || target == GeometryTarget.ProposedPickup)
                     ActivatePickupVision(machine);
                 else if (target == GeometryTarget.TapeHole)
                     ActivateTapeHoleVision(machine);
@@ -601,6 +608,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (!location.Successful || !BoardRigidTransform.Valid(location.Result))
                     throw new InvalidOperationException("Could not verify arrived position.");
                 PlacementStatus = $"Requested {FormatGeometry(point)}; actual {FormatGeometry(location.Result)}; difference {BoardRigidTransform.Distance(point, location.Result):F3} mm. Inspect the live camera; no offsets changed.";
+                if (target == GeometryTarget.ProposedPickup)
+                {
+                    capture.ResetDetections();
+                    PlacementStatus = "At proposed pickup. Verify the intended pocket and component in the part profile. Nothing saved.";
+                }
                 machine.TopLightOn = true; // Existing bounded 30-second preview.
             }
             catch (Exception ex)
@@ -609,6 +621,177 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 machine?.AddStatusMessage(StatusMessageTypes.Warning, PlacementStatus);
             }
             finally { _placementRunning = false; NotifyGeometryChanged(); RaiseCanExecuteChanged(); }
+        }
+
+        private Point2D<double> _proposedPickup, _measuredTapeHole, _proposalNominal, _proposalLandmark;
+        private IMachine _proposalMachine;
+        private AutoFeeder _proposalFeeder;
+        private FeederRotations? _proposalRotation;
+        private int _proposalGeneration;
+        private string _proposalId;
+        private int _proposalSlot;
+        private bool ProposedPickupValid()
+        {
+            if (_proposedPickup == null || !ReferenceEquals(Machine, _proposalMachine) ||
+                !ReferenceEquals(Current, _proposalFeeder) || Current == null ||
+                Current.FeederId != _proposalId || Current.Slot != _proposalSlot ||
+                _proposalGeneration != Volatile.Read(ref _placementGeneration) ||
+                UseCalculatedGeometry || GetRail()?.Rotation?.Value != _proposalRotation) return false;
+            var pickup = FindPickLocation();
+            var landmark = FindFeederFiducial();
+            return pickup.Successful && landmark.Successful &&
+                BoardRigidTransform.Distance(pickup.Result, _proposalNominal) < 0.000001 &&
+                BoardRigidTransform.Distance(landmark.Result, _proposalLandmark) < 0.000001 &&
+                BoardRigidTransform.InWorkArea(_proposedPickup, Machine.Settings.WorkAreaSize);
+        }
+
+        public string PickupProposalText => ProposedPickupValid()
+            ? $"Measured hole: {FormatGeometry(_measuredTapeHole)} | Proposed pickup: {FormatGeometry(_proposedPickup)} | Correction: {FormatGeometry(_proposedPickup - _proposalNominal)} mm (not saved)"
+            : "No measured pickup proposal.";
+
+        private void ClearPickupProposal()
+        {
+            _proposedPickup = null;
+            _measuredTapeHole = null;
+            _proposalFeeder = null;
+            _proposalMachine = null;
+            RaisePropertyChanged(nameof(PickupProposalText));
+        }
+
+        private static bool IsTapeHoleProfile(string key) =>
+            key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
+            key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+            key == VisionProfile.VisionProfile_TapeHoleClearTape;
+
+        // Reuse the existing locator event and stable-circle jog. Centering
+        // performs at most one operator-requested correction; calculating
+        // pickup requires an independent fresh observation after settling.
+        private async Task MeasureTapeHoleAsync(bool center)
+        {
+            if (!CanNavigateGeometry()) return;
+            var machine = Machine;
+            var feeder = Current;
+            var generation = Volatile.Read(ref _placementGeneration);
+            var slot = feeder.Slot;
+            var id = feeder.FeederId;
+            _placementRunning = true;
+            ClearPickupProposal();
+            RaiseCanExecuteChanged();
+            try
+            {
+                await WaitGeometryIdleAsync(machine, feeder);
+                if (UseCalculatedGeometry || HasPlacementCandidate)
+                    throw new InvalidOperationException("Use saved calibrated geometry and finish landmark calibration first.");
+                var capture = machine.PositionImageCaptureService;
+                var profile = capture?.Profile;
+                var camera = capture?.Camera;
+                var scale = camera?.EffectivePixelsPerMM ?? 0;
+                var nominal = FindPickLocation();
+                var landmark = FindFeederFiducial();
+                var approach = GeometryPoint(GeometryTarget.TapeHole);
+                var rotation = GetRail()?.Rotation?.Value;
+                if (camera == null || !IsTapeHoleProfile(profile?.Key) || !profile.FindCircles ||
+                    !profile.PerformShapeDetection || !BoardRigidTransform.Finite(scale) || scale <= 0 ||
+                    !nominal.Successful || !landmark.Successful || !approach.Successful || !rotation.HasValue ||
+                    machine.CurrentMachineToolHead != null)
+                    throw new InvalidOperationException("Navigate to the tape hole with the calibrated position camera first.");
+
+                void Check()
+                {
+                    RequirePlacementMachine(machine, feeder);
+                    var currentPickup = FindPickLocation();
+                    var currentLandmark = FindFeederFiducial();
+                    if (generation != Volatile.Read(ref _placementGeneration) || feeder.Slot != slot || feeder.FeederId != id ||
+                        UseCalculatedGeometry || GetRail()?.Rotation?.Value != rotation ||
+                        !ReferenceEquals(machine.PositionImageCaptureService, capture) ||
+                        !ReferenceEquals(capture.Camera, camera) || !ReferenceEquals(capture.Profile, profile) ||
+                        !capture.IsCapturing || Math.Abs(camera.EffectivePixelsPerMM - scale) > 0.0001 ||
+                        !profile.FindCircles || !profile.PerformShapeDetection || machine.CurrentMachineToolHead != null ||
+                        !currentPickup.Successful || !currentLandmark.Successful ||
+                        BoardRigidTransform.Distance(currentPickup.Result, nominal.Result) > 0.000001 ||
+                        BoardRigidTransform.Distance(currentLandmark.Result, landmark.Result) > 0.000001)
+                        throw new InvalidOperationException("Tape-hole context changed. Navigate and acquire again.");
+                }
+
+                var ready = await capture.EnsureCaptureReadyAsync();
+                if (!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
+                machine.TopLightOn = false;
+                await PlacementIdleAsync(machine, feeder);
+                Check();
+                await using (var light = await machine.BeginTopCameraAcquisitionAsync(30000))
+                {
+                    var settled = await PlacementIdleAsync(machine, feeder, opticalSettle: true);
+                    Check();
+                    var before = await machine.GetCurrentLocationAsync(5000);
+                    Check();
+                    if (!before.Successful || !BoardRigidTransform.InWorkArea(before.Result, machine.Settings.WorkAreaSize))
+                        throw new InvalidOperationException("Cannot verify camera position.");
+                    capture.ResetDetections();
+                    var handler = new FeederFiducialObservationHandler(capture, profile, scale, settled);
+                    _locatorViewModel.RegisterCircleLocatedHandler(handler, 10000);
+                    FiducialCircleObservation observation;
+                    try
+                    {
+                        PlacementStatus = "Acquiring a fresh stable tape-hole center.";
+                        var completed = await Task.WhenAny(handler.Completion.Task, Task.Delay(11000));
+                        observation = completed == handler.Completion.Task ? await handler.Completion.Task : null;
+                    }
+                    finally { _locatorViewModel.UnregisterCircleLocatedHandler(handler); }
+                    Check();
+                    light.ThrowIfInvalid();
+                    var after = await machine.GetCurrentLocationAsync(5000);
+                    Check();
+                    if (!after.Successful || machine.Busy ||
+                        BoardRigidTransform.Distance(before.Result, after.Result) > 0.02 ||
+                        !FiducialCalibrationGate.TryQualify(observation, profile.Key, scale, settled, DateTimeOffset.UtcNow, out _) ||
+                        !AutoFeederPlacementMath.TryMeasure(after.Result, approach.Result, observation, scale, 2.0,
+                            profile.HoughCirclesMinRadius, profile.HoughCirclesMaxRadius, machine.Settings.WorkAreaSize,
+                            out var hole, out var residual))
+                        throw new InvalidOperationException("No fresh stable tape hole within 2 mm of the estimated reference.");
+                    if (center)
+                    {
+                        if (residual > 0.075)
+                        {
+                            var jog = capture.TryJogToObservedCircle(observation.TrackId,
+                                Math.Round(observation.OffsetXpx / scale, 1), -Math.Round(observation.OffsetYpx / scale, 1), profile.Key);
+                            if (!jog.Successful) throw new InvalidOperationException(jog.ErrorMessage);
+                            await PlacementIdleAsync(machine, feeder, opticalSettle: true);
+                        }
+                        PlacementStatus = $"Tape-hole centering completed (initial residual {residual:F3} mm). Calculate Pickup to verify a fresh center.";
+                    }
+                    else
+                    {
+                        if (residual > 0.20)
+                            throw new InvalidOperationException($"Tape hole residual {residual:F3} mm exceeds 0.20 mm. Center on Tape Hole again.");
+                        if (!AutoFeederPlacementMath.TryPickupFromTapeHole(hole, rotation.Value, machine.Settings.WorkAreaSize, out var pickup))
+                            throw new InvalidOperationException("Proposed pickup outside work area.");
+                        _measuredTapeHole = hole;
+                        _proposedPickup = pickup;
+                        _proposalNominal = new Point2D<double>(nominal.Result.X, nominal.Result.Y);
+                        _proposalLandmark = new Point2D<double>(landmark.Result.X, landmark.Result.Y);
+                        _proposalMachine = machine;
+                        _proposalFeeder = feeder;
+                        _proposalGeneration = generation;
+                        _proposalRotation = rotation;
+                        _proposalId = id;
+                        _proposalSlot = slot;
+                        PlacementStatus = $"Tape hole verified, residual {residual:F3} mm. Pickup proposed, not saved. Verify the intended pocket.";
+                    }
+                }
+                // Lease ended: explicit short preview only, no indefinite light.
+                await PlacementIdleAsync(machine, feeder);
+                Check();
+                machine.TopLightOn = true;
+            }
+            catch (Exception ex)
+            {
+                ClearPickupProposal();
+                if (machine?.Connected == true)
+                    try { machine.TopLightOn = false; } catch (Exception lightError) { machine.AddStatusMessage(StatusMessageTypes.Warning, lightError.Message); }
+                PlacementStatus = "Tape-hole procedure stopped: " + ex.Message;
+                machine?.AddStatusMessage(StatusMessageTypes.Warning, PlacementStatus);
+            }
+            finally { _placementRunning = false; RaiseCanExecuteChanged(); }
         }
 
         private void ActivateTapeHoleVision(IMachine machine)
@@ -693,6 +876,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public RelayCommand PreviewGeometryCommand { get; }
         public RelayCommand InspectTapeHoleCommand { get; }
         public RelayCommand GoToTapeHoleCommand { get; }
+        public RelayCommand CenterTapeHoleCommand { get; }
+        public RelayCommand CalculatePickupCommand { get; }
+        public RelayCommand GoToProposedPickupCommand { get; }
         public RelayCommand TurnOffPreviewLightCommand { get; }
 
         public async void GoToFeederFiducial()
@@ -757,6 +943,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return;
             }
             var feeder = Current;
+            ClearPickupProposal();
             var distance = PhotonFeederViewModel.ManualDistance;
             var result = !forward.HasValue ? await PhotonFeederViewModel.InitializeFeederAsync((byte)feeder.Slot, feeder.FeederId) :
                 forward.Value ? await PhotonFeederViewModel.AdvanceFeed((byte)feeder.Slot, distance, feeder.FeederId) :
@@ -991,6 +1178,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         protected override void RaiseCanExecuteChanged()
         {
             base.RaiseCanExecuteChanged();
+            RaisePropertyChanged(nameof(PickupProposalText));
             RaisePropertyChanged(nameof(ActiveVisionProfileSummary));
             RaisePropertyChanged(nameof(PlacementBusy));
             RaisePropertyChanged(nameof(LandmarkResult));
@@ -1015,6 +1203,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (_placementCandidate != null)
                 PlacementStatus = "Unsaved placement candidate cleared; calibrate again before saving.";
             Interlocked.Increment(ref _placementGeneration);
+            ClearPickupProposal();
             _placementCandidate = null;
             _placementFeeder = null;
             _placementMachine = null;
@@ -1278,7 +1467,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     RadiusPx = circle.RadiusPixels, RadiusMm = circle.RadiusPixels / _scale,
                     ErrorToleranceMm = _profile.ErrorToleranceMM
                 };
-                if (FiducialCalibrationGate.TryQualify(snapshot, VisionProfile.VisionProfile_FeederLandmark,
+                if (FiducialCalibrationGate.TryQualify(snapshot, _profile.Key,
                     _scale, _settled, DateTimeOffset.UtcNow, out _)) Completion.TrySetResult(snapshot);
             }
             public void CircleLocatorTimeout() => Completion.TrySetResult(null);

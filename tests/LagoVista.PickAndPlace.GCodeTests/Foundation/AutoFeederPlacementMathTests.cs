@@ -80,6 +80,25 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(hole.Y, Is.EqualTo(y));
         }
 
+        [TestCase(FeederRotations.Zero)]
+        [TestCase(FeederRotations.OneEighty)]
+        public void MeasuredTapeHolePredictsSamePhasePickup(FeederRotations rotation)
+        {
+            var nominal = new Point2D<double>(100, 20);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(nominal, rotation, out var hole), Is.True);
+            var measured = new Point2D<double>(hole.X + 0.3, hole.Y - 0.7);
+            Assert.That(AutoFeederPlacementMath.TryPickupFromTapeHole(measured, rotation, new Point2D<double>(200,200), out var pickup), Is.True);
+            Assert.That(pickup.X, Is.EqualTo(100.3).Within(.00001));
+            Assert.That(pickup.Y, Is.EqualTo(19.3).Within(.00001));
+        }
+
+        [Test]
+        public void TapeHolePickupRejectsOutsideWorkArea()
+        {
+            Assert.That(AutoFeederPlacementMath.TryPickupFromTapeHole(new Point2D<double>(99, 20), FeederRotations.Zero, new Point2D<double>(100,100), out _), Is.False);
+            Assert.That(AutoFeederPlacementMath.TryPickupFromTapeHole(null, FeederRotations.Zero, new Point2D<double>(100,100), out _), Is.False);
+        }
+
         [Test]
         public void TapeHoleApproachRejectsUnsupportedRotationAndInvalidPickup()
         {

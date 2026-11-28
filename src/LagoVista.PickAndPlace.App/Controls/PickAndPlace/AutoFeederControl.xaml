@@ -242,8 +242,12 @@
                     <TextBlock Text="{Binding GeometryTapeHole}" FontFamily="Consolas" Foreground="#A9D9FF"/>
                     <Button Content="Go To Tape Hole" Command="{Binding GoToTapeHoleCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,8,0,4"/>
                     <Button Content="Inspect Tape Hole Here" Command="{Binding InspectTapeHoleCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
+                    <Button Content="Center on Tape Hole" Command="{Binding CenterTapeHoleCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
+                    <Button Content="Calculate Pickup" Command="{Binding CalculatePickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
+                    <TextBlock Text="{Binding PickupProposalText}" Foreground="#A9D9FF" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,4"/>
+                    <Button Content="Go To Proposed Pickup" Command="{Binding GoToProposedPickupCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,4,0,4"/>
                     <TextBlock Text="03  Part presentation (after tape reference)" FontSize="14" Margin="0,6,0,0"/>
-                    <TextBlock Text="Go to Calibrated Pickup again to return to the part-profile preview. Pickup calibration and presence verification are not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                    <TextBlock Text="Go to Proposed Pickup to inspect the intended pocket using the part profile. Saving and presence verification are not yet enabled." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
                   </StackPanel></Border>
                 </StackPanel>
               </ScrollViewer>
