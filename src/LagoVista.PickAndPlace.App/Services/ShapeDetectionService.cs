@@ -774,8 +774,12 @@ namespace LagoVista.PickAndPlace.App.Services
                 using(var display=p.ShowOriginalImage ? raw.Clone() : binary.Convert<Bgr,byte>())
                 {
                     RenderOutput(new MVImage<IInputOutputArray>(display),camera,size);
-                    DrawFeederCornerLabel(display,size,$"{(p.AutoThreshold ? "AUTO OTSU" : "MANUAL")} {threshold:F0}/255",0,new MCvScalar(255,255,255));
-                    DrawFeederCornerLabel(display,size,status,1,status.StartsWith("STABLE") ? new MCvScalar(0,255,0) : new MCvScalar(0,255,255));
+                    var searchRadius = (int)Math.Round(p.TargetImageRadius * scale);
+                    var searchCenter = new Point(size.Width / 2, size.Height / 2);
+                    CvInvoke.Circle(display, searchCenter, searchRadius, new MCvScalar(0,255,255), 2, LineType.AntiAlias);
+                    DrawFeederCornerLabel(display,size,$"PROFILE {p.Name} | {scale:F1} PX/MM | {(p.AutoThreshold ? "OTSU" : $"MANUAL {p.PrimaryThreshold:F0}")}",0,new MCvScalar(255,255,255),true);
+                    DrawFeederCornerLabel(display,size,$"{status} | {threshold:F0}/255 | R={searchRadius}px",1,status.StartsWith("STABLE") ? new MCvScalar(0,255,0) : new MCvScalar(0,255,255));
+                    DrawFeederCornerLabel(display,size,_circleDetector.LatestFeederLandmarkDiagnostic,2,new MCvScalar(255,255,255));
                     return display.Clone();
                 }
             }

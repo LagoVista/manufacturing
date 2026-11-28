@@ -310,6 +310,20 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private static string FormatGeometry(InvokeResult<Point2D<double>> result) =>
             result.Successful ? FormatGeometry(result.Result) : "Unavailable";
 
+        public string ActiveVisionProfileSummary
+        {
+            get
+            {
+                var camera = Machine?.PositionImageCaptureService?.Camera;
+                var profile = camera?.CurrentVisionProfile;
+                return camera == null || profile == null ? "Position camera/profile unavailable." :
+                    $"Active: {profile.Name} ({profile.Key}) | {camera.EffectivePixelsPerMM:F1} px/mm | " +
+                    $"Find circles: {profile.FindCircles} | Shape detection: {profile.PerformShapeDetection} | " +
+                    $"Threshold: {(profile.AutoThreshold ? "Otsu" : profile.PrimaryThreshold.ToString("F0"))} | " +
+                    $"Invert: {profile.Invert} | Search radius: {profile.TargetImageRadius:F2} mm";
+            }
+        }
+
         public string GeometryRailSummary
         {
             get
@@ -426,6 +440,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private void NotifyGeometryChanged()
         {
+            RaisePropertyChanged(nameof(ActiveVisionProfileSummary));
             RaisePropertyChanged(nameof(GeometryRailSummary));
             RaisePropertyChanged(nameof(GeometryRailReference));
             RaisePropertyChanged(nameof(GeometrySlotOrigin));

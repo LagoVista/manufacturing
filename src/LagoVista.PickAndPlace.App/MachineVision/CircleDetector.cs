@@ -29,6 +29,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
 
         public string LatestNozzleRejection { get; private set; }
         public string LatestBoardFiducialDiagnostic { get; private set; }
+        public string LatestFeederLandmarkDiagnostic { get; private set; } = "No feeder-landmark frame processed.";
         public string LatestCalibrationDiscDiagnostic { get; private set; } =
             "No calibration-disc frame processed yet.";
 
@@ -92,7 +93,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             CircleF[] circles;
             if (feederLandmark)
             {
-                var located = FindFeederLandmark(input, camera, profile, search, size);
+                var located = FindFeederLandmark(input, camera, profile, search, size, out var landmarkDiagnostic);
+                LatestFeederLandmarkDiagnostic = landmarkDiagnostic;
                 circles = located.HasValue ? new[] { located.Value } : Array.Empty<CircleF>();
             }
             else if (autoKnownLocation)
@@ -244,7 +246,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
         }
 
         private CircleF? FindFeederLandmark(IMVImage<IInputOutputArray> input, MachineCamera camera,
-            VisionProfile profile, CircleF search, System.Drawing.Size size)
+            VisionProfile profile, CircleF search, System.Drawing.Size size, out string diagnostic)
         {
             var dots = new System.Collections.Generic.List<FeederLandmarkGeometry.Dot>();
             using (var contours = new VectorOfVectorOfPoint())
@@ -271,7 +273,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             var center=FeederLandmarkGeometry.Find(dots,search.Center.X,search.Center.Y,search.Radius,
                 camera.EffectivePixelsPerMM,profile.HoughCirclesMinRadius,profile.HoughCirclesMaxRadius,
                 profile.FeederLandmarkCenterDotDiameterMm,profile.FeederLandmarkSideDotDiameterMm,
-                profile.FeederLandmarkCenterToSideSpacingMm);
+                profile.FeederLandmarkCenterToSideSpacingMm, out diagnostic);
+            diagnostic = $"ROI R={search.Radius:F0}px; {contours.Size} contours; {diagnostic}";
             return center==null ? (CircleF?)null : new CircleF(
                 new System.Drawing.PointF((float)center.X,(float)center.Y),(float)center.Radius);
         }

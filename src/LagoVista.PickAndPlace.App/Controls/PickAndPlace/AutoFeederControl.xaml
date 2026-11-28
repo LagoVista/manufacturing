@@ -107,7 +107,8 @@
                 </Border>
                 <WrapPanel Grid.Row="2" Margin="0,8,0,8">
                   <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
-                  <TextBlock Text="Camera preview only — no automatic centering." Foreground="#C9D8E7" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
+                  <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </WrapPanel>
                 <Border Grid.Row="3" Background="#101721" CornerRadius="6" Padding="8">
                   <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>

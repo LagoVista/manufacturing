@@ -2,7 +2,13 @@
 // ContentHash: a7e2d29ff15447f797bec43d14565a11860f5368b996fa6d58a0355f42c4f67c
 // IndexVersion: 2
 // --- END CODE INDEX META ---
+using DirectShowLib;
+using LagoVista.Core.IOC;
+using LagoVista.Core.Models;
+using LagoVista.Manufacturing.Models;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
+using LagoVista.PickAndPlace.Models;
+using LagoVista.PickAndPlace.App.Views;
 using LagoVista.PickAndPlace.ViewModels.PickAndPlace;
 using LagoVista.XPlat;
 using System;
@@ -53,6 +59,26 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
         public AutoFeederControl()
         {
             InitializeComponent();
+        }
+
+        private void VisionSettings_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = SLWIOC.Create<IVisionProfileViewModel>();
+            vm.Camera = ViewModel?.Machine?.PositionImageCaptureService?.Camera;
+            if (vm.Camera == null) return;
+            vm.SelectedCameraDevicePath = vm.Camera.CameraDevice?.Id ?? "-1";
+            var cameras = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
+            var cameraList = cameras.Select(cm => EntityHeader.Create(cm.DevicePath, cm.Name)).ToList();
+            cameraList.Insert(0, EntityHeader.Create("-1", "-select camera-"));
+            vm.CameraList = new System.Collections.ObjectModel.ObservableCollection<EntityHeader>(cameraList);
+            var dialog = new VisionSettingsView { Owner = Window.GetWindow(this), DataContext = vm };
+            var machine = ViewModel.Machine;
+            dialog.Closed += (_, __) =>
+            {
+                try { if (machine?.Connected == true) machine.TopLightOn = false; }
+                catch (System.Exception ex) { machine?.AddStatusMessage(StatusMessageTypes.Warning, "Top light OFF failed: " + ex.Message); }
+            };
+            dialog.Show();
         }
 
         private void OpenPlacementCalibration_Click(object sender, RoutedEventArgs e)
