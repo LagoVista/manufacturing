@@ -110,17 +110,8 @@ namespace LagoVista.PickAndPlace.Models
             if (windowSize >= 3)
             {
                 var signals = _signals.Skip(_signals.Count - windowSize).ToArray();
-                var filtered = new byte[rawSignal.Length];
-                for (var pixel = 0; pixel < filtered.Length; pixel++)
-                {
-                    var brightCount = 0;
-                    for (var frame = 0; frame < signals.Length; frame++)
-                        if (signals[frame][pixel] >= whiteThreshold)
-                            brightCount++;
-
-                    filtered[pixel] = brightCount > windowSize / 2 ? (byte)255 : (byte)0;
-                }
-
+                var filtered = FeederBarcodeSignal.CreateTemporalMedian(
+                    signals, whiteThreshold);
                 display = FeederBarcodeSignal.ReadFromStart(filtered, pixelsPerMm, whiteThreshold);
             }
 
