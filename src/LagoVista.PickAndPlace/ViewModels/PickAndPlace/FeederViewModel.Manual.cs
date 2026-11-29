@@ -222,9 +222,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (!source.Successful) return InvokeResult.FromError(source.ErrorMessage);
             await Machine.MoveToCameraAsync();
             if (Machine.CurrentMachineToolHead != null) return InvokeResult.FromError("Could not select position camera.");
-            var result = await MoveToPocketCoreAsync(source.Result.Target);
-            if (result.Successful) ManualInspectionCameraActive = false;
-            return result;
+            ManualInspectionCameraActive = false;
+            return await MoveToPocketCoreAsync(source.Result.Target);
         });
 
         public Task<InvokeResult> ManualPickAsync() => RunManualAsync("Pick", CanStartManual, async () =>
