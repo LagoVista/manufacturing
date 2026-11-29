@@ -522,7 +522,7 @@ namespace LagoVista.PickAndPlace
                 if (!Connected || _topLightDisconnecting) return;
                 _manualTopLightLease?.Dispose();
                 _manualTopLightLease = null;
-                try { _manualTopLightLease = _topIllumination.Begin(true, TimeSpan.FromSeconds(30)); }
+                try { _manualTopLightLease = _topIllumination.Begin(true, TimeSpan.FromMinutes(3)); }
                 catch (InvalidOperationException ex) { AddStatusMessage(StatusMessageTypes.Warning, ex.Message); }
             }
         }

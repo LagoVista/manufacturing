@@ -155,7 +155,7 @@
                 </Border>
                 <StackPanel Grid.Row="2" Margin="0,8,0,8">
                   <WrapPanel>
-                    <Button Content="Preview Light (30s)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
+                    <Button Content="Preview Light (3 min)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
                     <Button Content="Light OFF" Command="{Binding TurnOffPreviewLightCommand}" Style="{StaticResource WorkbenchButton}"/>
                     <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}" Foreground="#D6E4F2" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBlock Text="{Binding ActiveVisionProfileSummary}" Foreground="#A9D9FF" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"/>

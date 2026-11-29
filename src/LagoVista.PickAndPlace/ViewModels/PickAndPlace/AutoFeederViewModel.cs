@@ -929,7 +929,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     capture.ResetDetections();
                     PlacementStatus = "At proposed pickup. Verify the intended pocket and component in the part profile. Nothing saved.";
                 }
-                if(!inSequence) machine.TopLightOn = true; // Existing bounded 30-second preview.
+                if(!inSequence) machine.TopLightOn = true; // Existing bounded 3-minute preview.
             }
             catch (Exception ex)
             {
@@ -1558,7 +1558,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
                 await WaitGeometryIdleAsync(machine, feeder);
                 machine.TopLightOn = true;
-                PlacementStatus = "Position camera preview requested (30-second illumination).";
+                PlacementStatus = "Position camera preview requested (3-minute illumination).";
             }
             catch (Exception ex) { PlacementStatus = "Preview unavailable: " + ex.Message; }
             finally { _placementRunning = false; RaiseCanExecuteChanged(); }
@@ -2167,7 +2167,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     // Preview failure does not invalidate the measured result.
                     Check();
                     machine.TopLightOn = true;
-                    PlacementStatus = "SUCCESS: landmark measured. Final 30-second camera preview requested. Choose a save action; nothing saved yet.";
+                    PlacementStatus = "SUCCESS: landmark measured. Final 3-minute camera preview requested. Choose a save action; nothing saved yet.";
                 }
                 catch (Exception previewError)
                 {
