@@ -109,6 +109,8 @@ namespace LagoVista.Manufacturing.Models
             ListUIUrl: "/mfg/packages", EditUIUrl: "/mfg/package/{id}", CreateUIUrl: "/mfg/package/add", CanExport:true, CanImport:true)]
     public class ComponentPackage : MfgModelBase, IValidateable, IFormDescriptor, IFormDescriptorCol2, IFormAdditionalActions, ISummaryFactory, IIDEntity, IFormConditionalFields
     {
+        public List<PocketAppearanceReference> PocketAppearanceReferences { get; set; } = new List<PocketAppearanceReference>();
+
         public const string PartType_ThroughHole = "throughhole";
         public const string PartType_SurfaceMount = "surfacemount";
         public const string PartType_Hardware = "hardware";

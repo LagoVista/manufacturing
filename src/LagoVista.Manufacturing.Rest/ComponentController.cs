@@ -143,6 +143,19 @@ namespace LagoVista.Manufacturing.Rest.Controllers
         }
 
 
+        // Update only the taught label on a fresh authorized catalog entity.
+        [HttpPut("/api/mfg/component/{id}/pocketappearance")]
+        public async Task<InvokeResult> TeachPocketAppearance(string id, [FromBody] PocketAppearanceTeaching teaching)
+        {
+            if (teaching == null || !teaching.IsValid()) return InvokeResult.FromError("Invalid pocket appearance sample.");
+            var component = await _mgr.GetComponentAsync(id, false, OrgEntityHeader, UserEntityHeader);
+            if (component == null) return InvokeResult.FromError("Catalog record not found.");
+            component.PocketAppearanceReferences ??= new System.Collections.Generic.List<PocketAppearanceReference>();
+            PocketAppearanceReference.Teach(component.PocketAppearanceReferences, teaching);
+            SetUpdatedProperties(component);
+            return await _mgr.UpdateComponentAsync(component, OrgEntityHeader, UserEntityHeader);
+        }
+
         [HttpPut("/api/mfg/component/{id}/visionprofile/{type}")]
         public async Task<InvokeResult> UpdateVisionProfile(string id, string type, [FromBody] VisionProfile profile)
         {

@@ -749,7 +749,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         else await SavePresenceReferenceAsync(machine,feeder,Check,teachOccupied.Value);
                     }
                     else
-                        PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}Tape and pocket geometry verified | {PresenceSummary(_verifiedPresence)} | {clock.Elapsed.TotalSeconds:F1}s";
+                        PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}Tape and pocket geometry verified | {PresenceSummary(_verifiedPresence)} | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
                 }
             }
             catch(PocketGeometryMismatchException ex)
@@ -936,52 +936,69 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             var camera=machine.PositionImageCaptureService.Camera;
             var profile=camera.CurrentVisionProfile;
-            return FormattableString.Invariant($"{feeder.Id}|{feeder.FeederId}|{feeder.Slot}|{feeder.Component?.Id}|{CurrentComponentPackage?.PackageId}|{camera.Id}|{profile.Key}|{camera.EffectivePixelsPerMM:R}|{camera.MirrorXAxis}|{camera.MirrorYAxis}|{camera.EffectiveExposure}|{camera.EffectiveContrast}");
+            var package=CurrentComponentPackage;
+            return FormattableString.Invariant($"v1|{package?.Id}|{PickupTapeColor()}|{package?.TapeMaterialType?.Value}|{package?.TapeSize?.Value}|{package?.TapePitch?.Value}|{package?.Length:R}|{package?.Width:R}|{package?.TapePocketLength:R}|{package?.TapePocketWidth:R}|{camera.Id}|{profile.Key}|{camera.EffectivePixelsPerMM:R}|{camera.MirrorXAxis}|{camera.MirrorYAxis}|{camera.EffectiveExposure}|{camera.EffectiveContrast}");
         }
 
         private static string PresenceSummary(PocketPresenceDecision value)
             => value==PocketPresenceDecision.Present ? "PART PRESENT (supervised validation)" :
                 value==PocketPresenceDecision.Empty ? "POCKET EMPTY - report only" : "PRESENCE UNKNOWN - no pickup authorized";
 
+        private bool _teachComponentOnly;
+        public bool TeachComponentOnly
+        {
+            get => _teachComponentOnly;
+            set { if(!PlacementBusy) Set(ref _teachComponentOnly,value); }
+        }
+        private string _presenceReferenceSource="not taught";
+
         private async Task SavePresenceReferenceAsync(IMachine machine,AutoFeeder feeder,Action check,bool occupied)
         {
             if(machine.AreSettingsLocked || !TapePocketPresence.Valid(_verifiedAppearance))
                 throw new InvalidOperationException("No stable appearance sample or settings are locked.");
             var context=_verifiedPresenceContext;
-            if(context!=PresenceContext(machine,feeder)) throw new InvalidOperationException("Presence context changed.");
-            var oldContext=feeder.PocketPresenceContext;
-            var oldOccupied=feeder.PocketOccupiedAppearance;
-            var oldEmpty=feeder.PocketEmptyAppearance;
+            var component=CurrentComponent;
+            var package=CurrentComponentPackage;
+            var componentOnly=TeachComponentOnly;
+            if(component==null || package==null || component.Id!=feeder.Component?.Id ||
+                component.ComponentPackage?.Id!=package.Id || context!=PresenceContext(machine,feeder))
+                throw new InvalidOperationException("Presence catalog context changed.");
             await PlacementIdleAsync(machine,feeder);
             var identity=await PhotonFeederViewModel.VerifyFeederIdentityAsync((byte)feeder.Slot,feeder.FeederId);
             if(!identity.Successful) throw new InvalidOperationException(identity.ErrorMessage);
             check();
-            if(machine.AreSettingsLocked || context!=PresenceContext(machine,feeder))
+            if(machine.AreSettingsLocked || context!=PresenceContext(machine,feeder) ||
+                !ReferenceEquals(component,CurrentComponent) || !ReferenceEquals(package,CurrentComponentPackage))
                 throw new InvalidOperationException("Presence context changed before save.");
-            try
+            var endpoint=componentOnly?$"/api/mfg/component/{component.Id}":$"/api/mfg/component/package/{package.Id}";
+            var teaching=new PocketAppearanceTeaching { Context=context,Occupied=occupied,Sample=(double[])_verifiedAppearance.Clone() };
+            var result=await _restClient.PutAsync(endpoint+"/pocketappearance",teaching);
+            if(!result.Successful) throw new InvalidOperationException(result.ErrorMessage);
+            System.Collections.Generic.List<PocketAppearanceReference> references;
+            if(componentOnly)
             {
-                if(oldContext!=context) { feeder.PocketOccupiedAppearance=null; feeder.PocketEmptyAppearance=null; }
-                feeder.PocketPresenceContext=context;
-                if(occupied) feeder.PocketOccupiedAppearance=(double[])_verifiedAppearance.Clone();
-                else feeder.PocketEmptyAppearance=(double[])_verifiedAppearance.Clone();
-                var result=await _restClient.PutAsync("/api/mfg/autofeeder",feeder);
-                if(!result.Successful) throw new InvalidOperationException(result.ErrorMessage);
-                var read=await _restClient.GetAsync<DetailResponse<AutoFeeder>>($"/api/mfg/autofeeder/{feeder.Id}");
-                var saved=read.Result?.Model;
-                if(!read.Successful || saved?.PocketPresenceContext!=context ||
-                    TapePocketPresence.Distance(occupied?saved.PocketOccupiedAppearance:saved.PocketEmptyAppearance,_verifiedAppearance)>0.000001)
-                    throw new InvalidOperationException("Server did not retain presence reference. Update manufacturing API models and reload.");
+                var read=await _restClient.GetAsync<DetailResponse<Component>>(endpoint);
+                if(!read.Successful || read.Result?.Model==null) throw new InvalidOperationException("Unable to verify component appearance save.");
+                references=read.Result.Model.PocketAppearanceReferences;
             }
-            catch
+            else
             {
-                feeder.PocketPresenceContext=oldContext; feeder.PocketOccupiedAppearance=oldOccupied; feeder.PocketEmptyAppearance=oldEmpty;
-                throw;
+                var read=await _restClient.GetAsync<DetailResponse<ComponentPackage>>(endpoint);
+                if(!read.Successful || read.Result?.Model==null) throw new InvalidOperationException("Unable to verify package appearance save.");
+                references=read.Result.Model.PocketAppearanceReferences;
             }
-            var separation=TapePocketPresence.Distance(feeder.PocketOccupiedAppearance,feeder.PocketEmptyAppearance);
-            PlacementStatus=$"{(occupied?"Occupied":"Empty")} appearance saved. "+
-                (!TapePocketPresence.Valid(feeder.PocketOccupiedAppearance)||!TapePocketPresence.Valid(feeder.PocketEmptyAppearance)
+            var saved=PocketAppearanceReference.Find(references,context);
+            if(TapePocketPresence.Distance(occupied?saved?.Occupied:saved?.Empty,teaching.Sample)>0.000001)
+                throw new InvalidOperationException("Server did not retain appearance reference. Update API models and reload.");
+            check();
+            if(componentOnly) component.PocketAppearanceReferences=references;
+            else package.PocketAppearanceReferences=references;
+            var effective=PocketAppearanceReference.Resolve(component.PocketAppearanceReferences,package.PocketAppearanceReferences,context,out var source);
+            var separation=TapePocketPresence.Distance(effective.Occupied,effective.Empty);
+            PlacementStatus=$"{(occupied?"Occupied":"Empty")} reference saved to {(componentOnly?"component":"package")} ({source}). "+
+                (!TapePocketPresence.Valid(effective.Occupied)||!TapePocketPresence.Valid(effective.Empty)
                     ? "Teach the other state." : separation<TapePocketPresence.MinimumSeparation
-                    ? "References overlap; adjust lighting or inspect the labels." : $"Reference separation {separation:F3}; validate with fresh examples.");
+                    ? "References overlap; presence remains unknown." : $"Reference separation {separation:F3}; validate fresh examples.");
         }
         private async Task SaveVerifiedPickupAsync(IMachine machine,AutoFeeder feeder,Action check)
         {
@@ -1086,6 +1103,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _verifiedAppearance=null;
             _verifiedPresence=PocketPresenceDecision.Ambiguous;
             _verifiedPresenceContext=null;
+            _presenceReferenceSource="not taught";
             var expected=validateOnly ? (session?.Pickup ?? FindPickLocation().Result) : _proposedPickup;
             var approach=new Point2D<double>(expected.X,expected.Y);
             var package=CurrentComponentPackage;
@@ -1210,17 +1228,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             if(samples.Count==3 && samples.All(a=>samples.All(b=>TapePocketPresence.Distance(a,b)<=0.045)))
                             {
                                 _verifiedAppearance=Enumerable.Range(0,TapePocketPresence.FeatureCount).Select(i=>samples.Average(a=>a[i])).ToArray();
-                                var local= sessionOnly || session!=null;
-                                var context=local?session?.PresenceContext:feeder.PocketPresenceContext;
-                                var occupied=local?session?.Occupied:feeder.PocketOccupiedAppearance;
-                                var empty=local?session?.Empty:feeder.PocketEmptyAppearance;
-                                if(context==_verifiedPresenceContext &&
-                                    (!local || SessionCalibrationValid(machine,feeder,session)))
+                                var reference=PocketAppearanceReference.Resolve(CurrentComponent?.PocketAppearanceReferences,
+                                    CurrentComponentPackage?.PocketAppearanceReferences,_verifiedPresenceContext,out _presenceReferenceSource);
+                                if((sessionOnly || session!=null) && SessionCalibrationValid(machine,feeder,session) &&
+                                    session.PresenceContext==_verifiedPresenceContext)
                                 {
-                                    var first=TapePocketPresence.Evaluate(samples[0],occupied,empty);
-                                    if(samples.All(s=>TapePocketPresence.Evaluate(s,occupied,empty)==first))
-                                        _verifiedPresence=first;
+                                    reference.Occupied=session.Occupied??reference.Occupied;
+                                    reference.Empty=session.Empty??reference.Empty;
+                                    _presenceReferenceSource="session / catalog";
                                 }
+                                var first=TapePocketPresence.Evaluate(samples[0],reference.Occupied,reference.Empty);
+                                if(samples.All(s=>TapePocketPresence.Evaluate(s,reference.Occupied,reference.Empty)==first))
+                                    _verifiedPresence=first;
                             }
                             var measuredOffset=target-_proposalLandmark;
                             PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. {PresenceSummary(_verifiedPresence)}.";

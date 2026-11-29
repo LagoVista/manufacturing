@@ -20,6 +20,8 @@ namespace LagoVista.Manufacturing.Models
         ListUIUrl: "/mfg/components", EditUIUrl: "/mfg/component/{id}", CreateUIUrl: "/mfg/component/add")]
     public class Component : MfgModelBase, IValidateable, IFormDescriptor, IFormDescriptorCol2, ISummaryFactory, IIDEntity, IFormAdditionalActions
     {
+        public List<PocketAppearanceReference> PocketAppearanceReferences { get; set; } = new List<PocketAppearanceReference>();
+
         public Component()
         {
             Icon = "icon-ae-core-1";

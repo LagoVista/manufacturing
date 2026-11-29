@@ -7,7 +7,7 @@ namespace LagoVista.PickAndPlace.Models
     // References are explicitly labeled by an operator under the active profile.
     public static class TapePocketPresence
     {
-        public const int FeatureCount=15;
+        public const int FeatureCount=LagoVista.Manufacturing.Models.PocketAppearanceReference.FeatureCount;
         public const double MinimumSeparation=0.12;
         public static bool Valid(double[] sample) => sample!=null && sample.Length==FeatureCount &&
             sample.All(v=>BoardRigidTransform.Finite(v) && v>=0 && v<=1);
