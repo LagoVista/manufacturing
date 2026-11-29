@@ -497,10 +497,21 @@ namespace LagoVista.PickAndPlace
 
                 if (Settings.FirmwareType == FirmwareTypes.LumenPnP_V4_Marlin)
                 {
-                    // T001 calibration established the selected head's PickHeight
-                    // as the bottom-camera inspection height on common-Z machines.
-                    if (CurrentMachineToolHead != null)
-                        SetToolHeadHeight(CurrentMachineToolHead.PickHeight);
+                    // Inspection uses common machine Z; normal pickup/return use ZL/ZR.
+                    var head = CurrentMachineToolHead;
+                    if (head != null)
+                    {
+                        if (NozzleInspectionPickHeight.TryResolveCommonZ(head.HeadIndex,
+                            head.PickHeight, Settings.SafMoveHeight, out var commonZ, out var error))
+                        {
+                            SendCommand(String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                "G0 Z{0:0.###} F5000", commonZ));
+                        }
+                        else
+                        {
+                            AddStatusMessage(StatusMessageTypes.FatalError, error);
+                        }
+                    }
                 }
                 else if (partInspectionCamera.CurrentVisionProfile.DetectionHeight.HasValue)
                 {
