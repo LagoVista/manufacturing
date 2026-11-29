@@ -825,6 +825,35 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 machine.TopLightOn=false;
                 await PlacementIdleAsync(machine,feeder);
                 Check();
+                // Finish tape positioning in the normal feed direction before
+                // measuring either tape geometry or the pocket. This is a
+                // commissioning take-up distance, not a measured backlash.
+                const double takeUpMm=3.0;
+                if(ManualSourceLocked)
+                    throw new InvalidOperationException("Return the manual test part before calibrating tape.");
+                machine.SendSafeMoveHeight();
+                await PlacementIdleAsync(machine,feeder);
+                Check();
+                if(!PhotonFeederViewModel.IsInitialized((byte)slot,id))
+                {
+                    PlacementStatus=$"Initializing slot {slot} for calibration.";
+                    var initialized=await PhotonFeederViewModel.InitializeFeederAsync((byte)slot,id);
+                    if(!initialized.Successful) throw new InvalidOperationException(initialized.ErrorMessage);
+                }
+                await WaitGeometryIdleAsync(machine,feeder);
+                Check();
+                _sessionTapeCalibration=null;
+                PlacementStatus=$"Slot {slot}: retracting {takeUpMm:F1} mm to take up feed slack.";
+                var retracted=await PhotonFeederViewModel.RetractFeed((byte)slot,takeUpMm,id);
+                if(!retracted.Successful) throw new InvalidOperationException("Tape retract failed: "+retracted.ErrorMessage);
+                await WaitGeometryIdleAsync(machine,feeder);
+                Check();
+                PlacementStatus=$"Slot {slot}: advancing {takeUpMm:F1} mm to establish forward tension.";
+                var advanced=await PhotonFeederViewModel.AdvanceFeed((byte)slot,takeUpMm,id);
+                if(!advanced.Successful) throw new InvalidOperationException("Tape advance failed after retract: "+advanced.ErrorMessage);
+                await WaitGeometryIdleAsync(machine,feeder);
+                Check();
+
                 // Profile changes revoke the light lease. Each optical stage
                 // owns one acquisition; no intermediate timed preview is needed.
                 await NavigateGeometryAsync(GeometryTarget.TapeHole,true,Check);
