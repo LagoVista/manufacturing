@@ -22,6 +22,43 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public void TemporalMedianSuppressesOneFrameEdgeJitterWithoutMutatingSamples()
+        {
+            var samples = new byte[5][];
+            for (var frame = 0; frame < samples.Length; frame++)
+            {
+                samples[frame] = Enumerable.Repeat((byte)255, 100).ToArray();
+                var start = frame == 2 ? 21 : 20;
+                for (var pixel = start; pixel < 40; pixel++)
+                    samples[frame][pixel] = 0;
+            }
+            var originals = samples.Select(sample => (byte[])sample.Clone()).ToArray();
+
+            var median = FeederBarcodeSignal.CreateTemporalMedian(samples);
+
+            Assert.That(median.Skip(20).Take(20).All(pixel => pixel == 0), Is.True);
+            Assert.That(median[19], Is.EqualTo(255));
+            Assert.That(median[40], Is.EqualTo(255));
+            for (var frame = 0; frame < samples.Length; frame++)
+                Assert.That(samples[frame], Is.EqualTo(originals[frame]));
+        }
+
+        [Test]
+        public void TemporalMedianRejectsEvenOrMismatchedFrameSets()
+        {
+            var a = Enumerable.Repeat((byte)255, 30).ToArray();
+            var b = Enumerable.Repeat((byte)0, 30).ToArray();
+            var shortFrame = Enumerable.Repeat((byte)0, 29).ToArray();
+
+            Assert.Throws<ArgumentException>(() =>
+                FeederBarcodeSignal.CreateTemporalMedian(new[] { a, b }));
+            Assert.Throws<ArgumentException>(() =>
+                FeederBarcodeSignal.CreateTemporalMedian(new[] { a, b, a, b }));
+            Assert.Throws<ArgumentException>(() =>
+                FeederBarcodeSignal.CreateTemporalMedian(new[] { a, b, shortFrame }));
+        }
+
+        [Test]
         public void DetectFourBarWidthsFromPrintedPrototype()
         {
             var input = MakeLine(new[] { 40, 80, 120, 160 });
