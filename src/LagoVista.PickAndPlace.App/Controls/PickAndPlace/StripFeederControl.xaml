@@ -287,11 +287,7 @@
                                 </Button>
                             </StackPanel>
                             
-                            <StackPanel Orientation="Horizontal">
-                                <Button Width="150" Style="{StaticResource CommandButton}" Command="{Binding PickCurrentPartCommand}">Pick</Button>
-                                <Button Width="150" Style="{StaticResource CommandButton}" Command="{Binding InspectCurrentPartCommand}">Inspect</Button>
-                                <Button Width="150" Style="{StaticResource CommandButton}" Command="{Binding RecycleCurrentPartCommand}">Recycle</Button>
-                            </StackPanel>
+                            <Button Content="Manual part manipulation" Style="{StaticResource CommandButton}" Click="OpenManualManipulation_Click" HorizontalAlignment="Left"/>
                          </StackPanel>
                      </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="1" Visibility="{Binding CurrentComponent, Converter={StaticResource NoTNullToVisibilityConverter}}">

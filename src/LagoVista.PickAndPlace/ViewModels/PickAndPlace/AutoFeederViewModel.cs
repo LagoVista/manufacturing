@@ -36,7 +36,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private readonly IRestClient _restClient;
         ObservableCollection<AutoFeeder> _autoFeeders;
 
-        public AutoFeederViewModel(IMachineRepo machineRepo, IPhotonFeederViewModel photonFeederViewModel, ILocatorViewModel locatorViewModel, IRestClient restClient, IMachineUtilitiesViewModel machineUtilitiesViewModel) : base(machineRepo, restClient, locatorViewModel, machineUtilitiesViewModel)
+        public AutoFeederViewModel(IMachineRepo machineRepo, IPhotonFeederViewModel photonFeederViewModel, ILocatorViewModel locatorViewModel, IRestClient restClient, IMachineUtilitiesViewModel machineUtilitiesViewModel, IVacuumViewModel vacuumViewModel) : base(machineRepo, restClient, locatorViewModel, machineUtilitiesViewModel, vacuumViewModel)
         {
             _restClient = restClient ?? throw new ArgumentNullException(nameof(restClient));
             PhotonFeederViewModel = photonFeederViewModel ?? throw new ArgumentNullException(nameof(photonFeederViewModel));
@@ -1630,7 +1630,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             get => _configuredTestArmed;
             set { Set(ref _configuredTestArmed, value); RaiseCanExecuteChanged(); }
         }
-        private bool CanTestConfigured() => !_placementRunning && !_saving && ValidCurrent && Machine != null && Machine.Connected &&
+        private bool CanTestConfigured() => !ManualSourceLocked && !_placementRunning && !_saving && ValidCurrent && Machine != null && Machine.Connected &&
             Machine.Mode == OperatingMode.Manual && !Machine.IsLocating &&
             !PhotonFeederViewModel.IsBusBusy && ConfiguredTestArmed &&
             PhotonFeederViewModel.DiscoveredFeeders.Any(f => f.Slot == Current.Slot && string.Equals(f.Address, Current.FeederId, StringComparison.OrdinalIgnoreCase));
@@ -1699,10 +1699,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
         public Task<InvokeResult> InitializeFeederAsync() => !ValidCurrent ? Task.FromResult(InvokeResult.FromError("No valid feeder selected.")) :
             PhotonFeederViewModel.InitializeFeederAsync((byte)Current.Slot, Current.FeederId);
-        public Task<InvokeResult> AdvanceFeedAsync() => !TryPocketPitch(out var pitch)
+        public Task<InvokeResult> AdvanceFeedAsync() => ManualSourceLocked || !TryPocketPitch(out var pitch)
             ? Task.FromResult(InvokeResult.FromError("Valid feeder and assigned component pitch required."))
             : PhotonFeederViewModel.AdvanceFeed((byte)Current.Slot,pitch,Current.FeederId);
-        public Task<InvokeResult> RetractFeedAsync() => !TryPocketPitch(out var pitch)
+        public Task<InvokeResult> RetractFeedAsync() => ManualSourceLocked || !TryPocketPitch(out var pitch)
             ? Task.FromResult(InvokeResult.FromError("Valid feeder and assigned component pitch required."))
             : PhotonFeederViewModel.RetractFeed((byte)Current.Slot,pitch,Current.FeederId);
 
@@ -2340,6 +2340,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public async override Task<InvokeResult> NextPartAsync()
         {
+            if (ManualSourceLocked) return InvokeResult.FromError("Return the manual test part before advancing.");
             if (Current == null)
             {
                 return InvokeResult.FromError("No current feeder.");
@@ -2362,7 +2363,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             get => _current;
             set
             {
-                if (ReferenceEquals(_current, value))
+                if (ManualSourceLocked || ReferenceEquals(_current, value))
                     return;
 
                 ClearPlacementCandidate();
@@ -2432,6 +2433,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return Current.PartCount;
                 }
             }
+        }
+
+        protected override bool ManualFeederReady => !PlacementBusy && !PhotonFeederViewModel.IsBusBusy;
+        public override string ManualSourceDescription => Current == null ? "No auto feeder selected" : $"Slot {Current.Slot}: {Current.Name}";
+
+        protected override InvokeResult<Point2D<double>> ResolveManualPocket()
+        {
+            if (!ValidCurrent || Current.Component?.Id != CurrentComponent?.Id)
+                return InvokeResult<Point2D<double>>.FromError("Select a feeder with its assigned component loaded.");
+            if (SessionOnlyCalibration && SessionCalibrationValid(Machine, Current, _sessionTapeCalibration))
+                return InvokeResult<Point2D<double>>.Create(_sessionTapeCalibration.Pickup);
+            return FindPickLocation();
         }
 
         public override Point2D<double> CurrentPartLocation 

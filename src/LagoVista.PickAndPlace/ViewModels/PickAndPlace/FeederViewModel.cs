@@ -25,7 +25,7 @@ using System.Threading.Tasks;
 
 namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 {
-    public abstract class FeederViewModel : MachineViewModelBase, IFeederViewModel, IRectangleLocatedHandler
+    public abstract partial class FeederViewModel : MachineViewModelBase, IFeederViewModel, IRectangleLocatedHandler
     {
 
         private enum PickStates
@@ -44,11 +44,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private readonly IRestClient _restClient;
         private readonly IMachineUtilitiesViewModel _machineUtilitiesViewModel;
 
-        protected FeederViewModel(IMachineRepo machineRepo, IRestClient resteClient, ILocatorViewModel locatorViewModel, IMachineUtilitiesViewModel machineUtilitiesViewModel) : base(machineRepo)
+        protected FeederViewModel(IMachineRepo machineRepo, IRestClient resteClient, ILocatorViewModel locatorViewModel, IMachineUtilitiesViewModel machineUtilitiesViewModel, IVacuumViewModel vacuumViewModel) : base(machineRepo)
         {
             _restClient = resteClient ?? throw new ArgumentNullException(nameof(resteClient));
             _machineUtilitiesViewModel = machineUtilitiesViewModel ?? throw new ArgumentNullException(nameof(machineUtilitiesViewModel));
             _locatorViewModel = locatorViewModel ?? throw new ArgumentNullException(nameof(locatorViewModel));
+            _manualVacuumViewModel = vacuumViewModel ?? throw new ArgumentNullException(nameof(vacuumViewModel));
+            InitializeManualCommands();
             PickCurrentPartCommand = CreatedMachineConnectedCommand(async () => await PickCurrentPartAsync(), () => CurrentComponent != null);
             RecycleCurrentPartCommand = CreatedMachineConnectedCommand(async () => await RecycleCurrentPartAsync(), () => CurrentComponent != null);
             InspectCurrentPartCommand = CreatedMachineConnectedCommand(async () => await InspectCurrentPartAsync(), () => CurrentComponent != null);
@@ -144,7 +146,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
-        public async Task<InvokeResult> PickCurrentPartAsync(PickAndPlaceJobPlacement placement = null)
+        public Task<InvokeResult> PickCurrentPartAsync(PickAndPlaceJobPlacement placement = null)
+            => ManualSourceLocked
+                ? Task.FromResult(InvokeResult.FromError("Finish the supervised manual pickup first."))
+                : PickCoreAsync(placement);
+
+        private async Task<InvokeResult> PickCoreAsync(PickAndPlaceJobPlacement placement, ManualPickup source = null)
         {
             var fullSW = Stopwatch.StartNew();
             var sw = Stopwatch.StartNew();
@@ -171,7 +178,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return InvokeResult.FromError("Current part does not have a package, can not place.");
             }
 
-            var currentLocation = CurrentPartLocation;
+            var currentLocation = source?.Pocket ?? CurrentPartLocation;
             if (currentLocation == null)
             {
                 Machine.AddStatusMessage(StatusMessageTypes.FatalError, "Could not identify location of current part.");
@@ -184,14 +191,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return InvokeResult.FromError("Could not identify location of current part.");
             }
 
-            var pickHeight = PickHeight;
+            var pickHeight = source?.Height ?? PickHeight;
             if (!pickHeight.HasValue)
                 return InvokeResult.FromError("No pick height configured for the selected feeder.");
 
-            var requiredNozzle = CurrentComponentPackage.NozzleTip;
-            var toolHead = EntityHeader.IsNullOrEmpty(requiredNozzle)
-                ? MachineConfiguration.ToolHeads.FirstOrDefault()
-                : MachineConfiguration.ToolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == requiredNozzle.Id);
+            var toolHead = source?.Head ?? FindCompatibleHead();
             if (toolHead == null)
                 return InvokeResult.FromError("No tool head with the required nozzle is available.");
 
@@ -213,14 +217,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (placement != null)
                 placement.State = EntityHeader<PnPStates>.Create(PnPStates.SetToolHead); 
 
-            var location = currentLocation + CurrentComponentPackage.PickOffset;
+            var location = source?.Target ?? (currentLocation + CurrentComponentPackage.PickOffset);
             Machine.SendCommand(location.ToGCode());
             idle = await Machine.SpinUntilIdleAsync();
             if (!idle.Successful) return idle;
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Moved to Location {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
 
-            if (null != _feederOffset && !_feederOffset.IsOrigin())
+            if (source == null && null != _feederOffset && !_feederOffset.IsOrigin())
             {
                 Machine.SetRelativeMode();
                 Machine.SendCommand(_feederOffset.ToGCode());
@@ -244,6 +248,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (placement != null)
                 placement.State = EntityHeader<PnPStates>.Create(PnPStates.AtPickHeight);
 
+            // Capture the exact source before vacuum can possibly hold a part.
+            if (source != null) _manualPickup = source;
             Machine.VacuumPump = true;
             idle = await Machine.SpinUntilIdleAsync();
             if (!idle.Successful) return idle;
@@ -283,8 +289,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return InvokeResult.FromError("No current part selected, can not inspect.");
             }
 
-            if (_pickStates == PickStates.Idle)
+            if (_pickStates == PickStates.Idle || Machine.CurrentMachineToolHead == null || !Machine.VacuumPump)
                 return InvokeResult.FromError("Pick a part explicitly before inspection.");
+            if (CurrentComponentPackage == null ||
+                !MachineConfiguration.Cameras.Any(c => c.CameraType.Value == CameraTypes.PartInspection))
+                return InvokeResult.FromError("Part inspection camera and component package are required.");
 
             if (_pickStates == PickStates.Picked)
             {
@@ -329,32 +338,58 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return await RecycleCurrentPartAsync();
         }
 
-        public async Task<InvokeResult> RecycleCurrentPartAsync()
+        public Task<InvokeResult> RecycleCurrentPartAsync()
+            => ManualSourceLocked
+                ? Task.FromResult(InvokeResult.FromError("Use the manual panel to return its held component."))
+                : RecycleCoreAsync();
+
+        private async Task<InvokeResult> RecycleCoreAsync(ManualPickup source = null)
         {
-            if (CurrentComponent == null)
+            if (CurrentComponent == null || CurrentComponentPackage == null ||
+                Machine.CurrentMachineToolHead == null || !Machine.VacuumPump)
+                return InvokeResult.FromError("A selected component and a held part are required for return.");
+
+            var point = source?.Target;
+            if (point == null)
             {
-                Machine.AddStatusMessage(StatusMessageTypes.FatalError, "No current part selected, can not recycle");
-                return InvokeResult.FromError("No current part selected, can not recycle");
+                var pocket = CurrentPartLocation;
+                if (pocket == null)
+                    return InvokeResult.FromError("Could not resolve return pocket.");
+                point = pocket + CurrentComponentPackage.PickOffset;
             }
+            var height = source?.Height ?? PickHeight;
+            if (!height.HasValue)
+                return InvokeResult.FromError("No pick height configured for return.");
 
             var beforePick = await _machineUtilitiesViewModel.ReadVacuumAsync();
             Machine.SendSafeMoveHeight();
+            var idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
 
-            var location = CurrentPartLocation + CurrentComponentPackage.PickOffset;
-            Machine.SendCommand(location.ToGCode());
-            Machine.SetToolHeadHeight(PickHeight.Value);
+            // Manual pickup starts at zero; put the part back in that orientation.
+            if (source != null) Machine.RotateToolHeadAngleAbsolute(0);
+            Machine.SendCommand(point.ToGCode());
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
+            Machine.SetToolHeadHeight(height.Value);
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
+
             Machine.VacuumPump = false;
+            if (source != null) source.ReleaseCommanded = true;
             Machine.Dwell(100);
             Machine.SendSafeMoveHeight();
             await Task.Delay(250);
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
 
             var afterPick = await _machineUtilitiesViewModel.ReadVacuumAsync();
-
             _pickStates = PickStates.Idle;
+            StatusMessage = $"Part returned - Vacuum Before: {beforePick} Vacuum After: {afterPick}";
 
-            StatusMessage = $"Part Recyvled - Vacuum Before: {beforePick} Vacuum After: {afterPick}";
-
-            await Machine.MoveToCameraAsync();
+            // Keep the selected head available for the explicit release check.
+            if (source == null)
+                await Machine.MoveToCameraAsync();
 
             return InvokeResult.Success;
         }
@@ -407,6 +442,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public async Task<InvokeResult> MoveToPartInFeederAsync()
         {
+            if (ManualSourceLocked) return InvokeResult.FromError("Finish the supervised manual pickup first.");
             _feederOffset = new Point2D<double>();
             if (CurrentComponent == null || CurrentComponentPackage == null)
                 return InvokeResult.FromError("Select a component and package before moving to the feeder.");
@@ -415,10 +451,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (currentLocation == null)
                 return InvokeResult.FromError("Could not resolve the current feeder pocket.");
 
+            return await MoveToPocketCoreAsync(currentLocation + CurrentComponentPackage.PickOffset);
+        }
+
+        private async Task<InvokeResult> MoveToPocketCoreAsync(Point2D<double> location)
+        {
             Machine.SendSafeMoveHeight();
             var idle = await Machine.SpinUntilIdleAsync();
             if (!idle.Successful) return idle;
-            var location = currentLocation + CurrentComponentPackage.PickOffset;
             Machine.SendCommand(location.ToGCode());
             return await Machine.SpinUntilIdleAsync();
         }
@@ -538,6 +578,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             get => _currentComponent;
             set
             {
+                if (ManualSourceLocked) return;
                 if (_currentComponent?.Id != value?.Id)
                 {
                     _currentComponent = value;
@@ -549,6 +590,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         _currentComponent = value;
                     }
 
+                    else CurrentComponentPackage = null;
+                    RaisePropertyChanged(nameof(CurrentComponent));
                     RaiseCanExecuteChanged();
                 }
 
@@ -559,7 +602,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public ComponentPackage CurrentComponentPackage
         {
             get => _currentComponentPackage;
-            set => Set(ref _currentComponentPackage, value);
+            set { if (!ManualSourceLocked) Set(ref _currentComponentPackage, value); }
         }
 
 

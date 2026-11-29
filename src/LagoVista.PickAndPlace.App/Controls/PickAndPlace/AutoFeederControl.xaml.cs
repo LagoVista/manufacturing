@@ -88,6 +88,12 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             dialog.Show();
         }
 
+        private void OpenManualManipulation_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(DataContext is IAutoFeederViewModel vm) || vm.Current == null || vm.PlacementBusy || vm.PhotonFeederViewModel.IsBusBusy) return;
+            new ManualPartManipulationWindow(vm) { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+
         private void OpenPlacementCalibration_Click(object sender, RoutedEventArgs e)
         {
             if (!(DataContext is IAutoFeederViewModel vm) || vm.PlacementBusy) return;

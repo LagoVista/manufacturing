@@ -15,6 +15,26 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
 {
     public interface IFeederViewModel : IMachineViewModelBase
     {
+        bool ManualBusy { get; }
+        bool ManualSourceHeld { get; }
+        bool ManualSourceLocked { get; }
+        bool ManualHasPocketIndex { get; }
+        int ManualPocketIndex { get; set; }
+        string ManualSourceDescription { get; }
+        double ManualAngle { get; set; }
+        string ManualStatus { get; }
+        string ManualVacuum { get; }
+        string ManualHead { get; }
+        string ManualNozzle { get; }
+        void BeginManualManipulation();
+        RelayCommand ManualGoCommand { get; }
+        RelayCommand ManualPickCommand { get; }
+        RelayCommand ManualCheckPresentCommand { get; }
+        RelayCommand ManualInspectCommand { get; }
+        RelayCommand ManualRotateCommand { get; }
+        RelayCommand ManualReturnCommand { get; }
+        RelayCommand ManualConfirmReleaseCommand { get; }
+        RelayCommand ManualVisualReleaseCommand { get; }
         string SelectedCategoryKey { get; set; }
         string SelectedComponentSummaryId { get; set; }
         Point2D<double> CurrentPartLocation { get; }

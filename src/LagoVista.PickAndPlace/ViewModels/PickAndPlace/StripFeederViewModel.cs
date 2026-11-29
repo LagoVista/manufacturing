@@ -415,7 +415,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
-        public StripFeederViewModel(IMachineRepo machineRepo, ILocatorViewModel locatorVM, IRestClient restClient, IMachineUtilitiesViewModel machineUtilitiesViewModel) : base(machineRepo, restClient, locatorVM, machineUtilitiesViewModel)
+        public StripFeederViewModel(IMachineRepo machineRepo, ILocatorViewModel locatorVM, IRestClient restClient, IMachineUtilitiesViewModel machineUtilitiesViewModel, IVacuumViewModel vacuumViewModel) : base(machineRepo, restClient, locatorVM, machineUtilitiesViewModel, vacuumViewModel)
         {
             _restClient = restClient ?? throw new ArgumentNullException(nameof(restClient));
             _locatorVM = locatorVM ?? throw new ArgumentNullException(nameof(locatorVM));
@@ -1219,7 +1219,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public int CurrentPartIndex
         {
             get => _currentPartIndex;
-            set => Set(ref _currentPartIndex, value);
+            set { if (!ManualSourceLocked) Set(ref _currentPartIndex, value); }
         }
 
         private int _totalPartsInFeederRow;
@@ -1260,6 +1260,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             get => _current;
             set
             {
+                if (ManualSourceLocked) return;
                 _isEditing = true;
                 Set(ref _current, value);
                 FeederBarcodeScanStatus = "Frame Barcode, then select Scan Barcode.";
@@ -1289,6 +1290,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             get => _currentRow;
             set
             {
+                if (ManualSourceLocked) return;
                 Set(ref _currentRow, value);
                 if (value == null)
                 {
@@ -1332,6 +1334,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
+        public override bool ManualHasPocketIndex => true;
+        public override int ManualDefaultPocketIndex => Math.Max(1, CurrentPartIndex);
+        public override string ManualSourceDescription => CurrentRow == null ? "No strip row selected" : $"{Current?.Name}, row {CurrentRow.RowIndex}";
+        protected override bool ManualFeederReady => !FeederFlowRunning;
+
+        protected override InvokeResult<Point2D<double>> ResolveManualPocket()
+        {
+            if (CurrentRow?.Component?.Id != CurrentComponent?.Id)
+                return InvokeResult<Point2D<double>>.FromError("Select a strip row with its assigned component loaded.");
+            return ResolvePocketForCalibration(ManualPocketIndex);
+        }
+
         public override Point2D<double> CurrentPartLocation
         {
             get
@@ -1361,6 +1375,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public override async Task<InvokeResult> NextPartAsync()
         {
+            if (ManualSourceLocked) return InvokeResult.FromError("Return the manual test part before advancing.");
             var nextPartIndex = CurrentRow.CurrentPartIndex + 1;
 
             var result = await _restClient.PutAsync($"/api/mfg/stripfeeder/{Current.Id}/row/{CurrentRow.RowIndex}/partindex/{nextPartIndex}", new { }, waitCursor: false);

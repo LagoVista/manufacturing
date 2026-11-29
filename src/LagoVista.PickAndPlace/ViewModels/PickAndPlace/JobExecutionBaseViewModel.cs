@@ -56,6 +56,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         protected InvokeResult ResolveFeeder()
         {
+            if (_stripFeederViewModel.ManualSourceLocked || _autoFeederViewModel.ManualSourceLocked)
+                return InvokeResult.FromError("Finish the supervised manual pickup before using job feeders.");
             if (JobVM.PartGroup == null)
             {
                 return InvokeResult.FromError("No part to place.");

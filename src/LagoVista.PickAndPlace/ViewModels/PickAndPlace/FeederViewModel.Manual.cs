@@ -1,0 +1,256 @@
+using LagoVista.Core.Commanding;
+using LagoVista.Core.Models;
+using LagoVista.Core.Models.Drawing;
+using LagoVista.Core.Validation;
+using LagoVista.Manufacturing.Models;
+using LagoVista.PickAndPlace.Interfaces;
+using LagoVista.PickAndPlace.Interfaces.ViewModels.Machine;
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
+{
+    public abstract partial class FeederViewModel
+    {
+        // Only supervised, job-independent manipulation uses this snapshot.
+        // The job path continues to use its own placement and feeder context.
+        private sealed class ManualPickup
+        {
+            public IMachine Machine;
+            public Point2D<double> Pocket, Target;
+            public double Height;
+            public MachineToolHead Head;
+            public Component Component;
+            public ComponentPackage Package;
+            public bool ReleaseCommanded;
+        }
+
+        private ManualPickup _manualPickup;
+        private IVacuumViewModel _manualVacuumViewModel;
+        private bool _manualBusy;
+        private int _manualPocketIndex = 1;
+        private double _manualAngle;
+        private string _manualStatus = "Select a known test pocket.";
+        private string _manualVacuum = "Not checked";
+
+        public bool ManualBusy => _manualBusy;
+        public bool ManualSourceHeld => _manualPickup != null;
+        public bool ManualSourceLocked => ManualBusy || ManualSourceHeld;
+        public virtual bool ManualHasPocketIndex => false;
+        public virtual int ManualDefaultPocketIndex => 1;
+        public virtual string ManualSourceDescription => "Selected feeder";
+        public int ManualPocketIndex
+        {
+            get => _manualPocketIndex;
+            set { if (!ManualSourceLocked) Set(ref _manualPocketIndex, value); }
+        }
+        public double ManualAngle { get => _manualAngle; set => Set(ref _manualAngle, value); }
+        public string ManualStatus { get => _manualStatus; private set => Set(ref _manualStatus, value); }
+        public string ManualVacuum { get => _manualVacuum; private set => Set(ref _manualVacuum, value); }
+        public string ManualHead => _manualPickup?.Head?.Name ?? Machine?.CurrentMachineToolHead?.Name ?? "Position camera";
+        public string ManualNozzle => _manualPickup?.Head?.CurrentNozzle?.Text ?? Machine?.CurrentMachineToolHead?.CurrentNozzle?.Text ?? "-";
+
+        public RelayCommand ManualGoCommand { get; private set; }
+        public RelayCommand ManualPickCommand { get; private set; }
+        public RelayCommand ManualCheckPresentCommand { get; private set; }
+        public RelayCommand ManualInspectCommand { get; private set; }
+        public RelayCommand ManualRotateCommand { get; private set; }
+        public RelayCommand ManualReturnCommand { get; private set; }
+        public RelayCommand ManualConfirmReleaseCommand { get; private set; }
+        public RelayCommand ManualVisualReleaseCommand { get; private set; }
+
+        private void InitializeManualCommands()
+        {
+            ManualGoCommand = CreatedMachineConnectedCommand(async () => await ManualGoAsync(), CanStartManual);
+            ManualPickCommand = CreatedMachineConnectedCommand(async () => await ManualPickAsync(), CanStartManual);
+            ManualCheckPresentCommand = CreatedMachineConnectedCommand(async () => await ManualCheckPresentAsync(), CanUseHeldPart);
+            ManualInspectCommand = CreatedMachineConnectedCommand(async () => await ManualInspectAsync(), CanUseHeldPart);
+            ManualRotateCommand = CreatedMachineConnectedCommand(async () => await ManualRotateAsync(), () => CanUseHeldPart() && _pickStates == PickStates.Inspecting);
+            ManualReturnCommand = CreatedMachineConnectedCommand(async () => await ManualReturnAsync(), CanUseHeldPart);
+            ManualConfirmReleaseCommand = CreatedMachineConnectedCommand(async () => await ManualConfirmReleaseAsync(), CanConfirmRelease);
+            ManualVisualReleaseCommand = CreateCommand(ManualConfirmVisualRelease, () => !ManualBusy && ManualSourceHeld &&
+                Machine != null && ReferenceEquals(Machine, _manualPickup.Machine) && !Machine.LeftVacuumPump && !Machine.RightVacuumPump);
+        }
+
+        public void BeginManualManipulation()
+        {
+            if (!ManualSourceLocked)
+            {
+                ManualPocketIndex = ManualDefaultPocketIndex;
+                ManualAngle = 0;
+                ManualStatus = "Ready for an explicit pickup. No feeder advance.";
+                ManualVacuum = "Not checked";
+                _feederOffset = new Point2D<double>();
+            }
+            NotifyManualChanged();
+        }
+
+        private void NotifyManualChanged()
+        {
+            RaisePropertyChanged(nameof(ManualBusy));
+            RaisePropertyChanged(nameof(ManualSourceHeld));
+            RaisePropertyChanged(nameof(ManualSourceLocked));
+            RaisePropertyChanged(nameof(ManualHead));
+            RaisePropertyChanged(nameof(ManualNozzle));
+            RaisePropertyChanged(nameof(ManualSourceDescription));
+            RaiseCanExecuteChanged();
+        }
+
+        private bool ManualMachineReady => Machine != null && Machine.Connected && Machine.WasMachineHomed &&
+            Machine.WasMachinOriginCalibrated && !Machine.IsLocating && Machine.Mode == OperatingMode.Manual;
+
+        protected virtual bool ManualFeederReady => true;
+
+        private bool CanStartManual() => !ManualSourceLocked && ManualMachineReady && ManualFeederReady &&
+            !Machine.LeftVacuumPump && !Machine.RightVacuumPump && CurrentComponent != null && CurrentComponentPackage != null;
+
+        private bool SameManualHead => _manualPickup != null && ReferenceEquals(Machine, _manualPickup.Machine) &&
+            ReferenceEquals(Machine.CurrentMachineToolHead, _manualPickup.Head);
+
+        private bool CanUseHeldPart() => !ManualBusy && ManualMachineReady && SameManualHead &&
+            !_manualPickup.ReleaseCommanded && Machine.VacuumPump;
+
+        private bool CanConfirmRelease() => !ManualBusy && ManualMachineReady && SameManualHead &&
+            _manualPickup.ReleaseCommanded && !Machine.VacuumPump;
+
+        protected virtual InvokeResult<Point2D<double>> ResolveManualPocket()
+        {
+            var pocket = CurrentPartLocation;
+            return pocket == null ? InvokeResult<Point2D<double>>.FromError("No pickup location.")
+                : InvokeResult<Point2D<double>>.Create(pocket);
+        }
+
+        private MachineToolHead FindCompatibleHead()
+        {
+            var requiredNozzle = CurrentComponentPackage?.NozzleTip;
+            return EntityHeader.IsNullOrEmpty(requiredNozzle)
+                ? MachineConfiguration.ToolHeads.FirstOrDefault()
+                : MachineConfiguration.ToolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == requiredNozzle.Id);
+        }
+
+        private InvokeResult<ManualPickup> CaptureManualPickup()
+        {
+            var pocket = ResolveManualPocket();
+            if (!pocket.Successful) return InvokeResult<ManualPickup>.FromError(pocket.ErrorMessage);
+            if (!PickHeight.HasValue || !BoardRigidTransform.Finite(PickHeight.Value))
+                return InvokeResult<ManualPickup>.FromError("Configure the feeder pick height.");
+            var head = FindCompatibleHead();
+            if (head == null) return InvokeResult<ManualPickup>.FromError("Install the required nozzle.");
+            var point = pocket.Result + CurrentComponentPackage.PickOffset;
+            if (!BoardRigidTransform.InWorkArea(point, MachineConfiguration.WorkAreaSize))
+                return InvokeResult<ManualPickup>.FromError("Pickup is outside the machine work area.");
+            return InvokeResult<ManualPickup>.Create(new ManualPickup
+            {
+                Machine = Machine, Pocket = new Point2D<double>(pocket.Result.X, pocket.Result.Y),
+                Target = new Point2D<double>(point.X, point.Y), Height = PickHeight.Value,
+                Head = head, Component = CurrentComponent, Package = CurrentComponentPackage
+            });
+        }
+
+        private async Task<InvokeResult> RunManualAsync(string action, Func<bool> canRun, Func<Task<InvokeResult>> run)
+        {
+            if (!canRun())
+            {
+                ManualStatus = action + ": unavailable for the current machine or pickup state.";
+                return InvokeResult.FromError(ManualStatus);
+            }
+
+            var machine = Machine;
+            var previousMode = machine.Mode;
+            _manualBusy = true;
+            ManualStatus = action + " ...";
+            NotifyManualChanged();
+            try
+            {
+                if (!machine.SetMode(OperatingMode.PlacingParts))
+                    return InvokeResult.FromError(ManualStatus = "Could not enter part manipulation mode.");
+                var result = await run();
+                ManualStatus = action + (result.Successful ? ": complete." : ": " + result.ErrorMessage);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                ManualStatus = action + ": " + ex.Message;
+                machine.AddStatusMessage(StatusMessageTypes.FatalError, ManualStatus);
+                return InvokeResult.FromError(ManualStatus);
+            }
+            finally
+            {
+                machine.SetMode(previousMode);
+                _manualBusy = false;
+                NotifyManualChanged();
+            }
+        }
+
+        public Task<InvokeResult> ManualGoAsync() => RunManualAsync("Go to pickup", CanStartManual, async () =>
+        {
+            var source = CaptureManualPickup();
+            if (!source.Successful) return InvokeResult.FromError(source.ErrorMessage);
+            await Machine.MoveToCameraAsync();
+            if (Machine.CurrentMachineToolHead != null) return InvokeResult.FromError("Could not select position camera.");
+            return await MoveToPocketCoreAsync(source.Result.Target);
+        });
+
+        public Task<InvokeResult> ManualPickAsync() => RunManualAsync("Pick", CanStartManual, async () =>
+        {
+            var source = CaptureManualPickup();
+            if (!source.Successful) return InvokeResult.FromError(source.ErrorMessage);
+            _pickStates = PickStates.Idle;
+            _feederOffset = new Point2D<double>();
+            ManualVacuum = "Not checked";
+            return await PickCoreAsync(null, source.Result);
+        });
+
+        public Task<InvokeResult> ManualCheckPresentAsync() => RunManualAsync("Check part present", CanUseHeldPart, async () =>
+        {
+            var result = await _manualVacuumViewModel.CheckPartPresent(_manualPickup.Component, 1000,
+                _manualPickup.Package.PresenseVacuumOverride);
+            ManualVacuum = _manualVacuumViewModel.Vacuum?.ToString() ?? "Unavailable";
+            if (result.Successful && _pickStates == PickStates.Idle) _pickStates = PickStates.Picked;
+            return result;
+        });
+
+        public Task<InvokeResult> ManualInspectAsync() => RunManualAsync("Move to bottom camera", CanUseHeldPart,
+            InspectCurrentPartAsync);
+
+        public Task<InvokeResult> ManualRotateAsync() => RunManualAsync("Rotate", 
+            () => CanUseHeldPart() && _pickStates == PickStates.Inspecting, async () =>
+        {
+            if (!BoardRigidTransform.Finite(ManualAngle)) return InvokeResult.FromError("Enter a valid rotation angle.");
+            Machine.RotateToolHeadAngleAbsolute(ManualAngle);
+            return await Machine.SpinUntilIdleAsync();
+        });
+
+        public Task<InvokeResult> ManualReturnAsync() => RunManualAsync("Return to source pocket", CanUseHeldPart,
+            () => RecycleCoreAsync(_manualPickup));
+
+        public Task<InvokeResult> ManualConfirmReleaseAsync() => RunManualAsync("Confirm release", CanConfirmRelease, async () =>
+        {
+            var idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
+            var result = await _manualVacuumViewModel.CheckNoPartPresent(_manualPickup.Component, 1000);
+            ManualVacuum = _manualVacuumViewModel.Vacuum?.ToString() ?? "Unavailable";
+            if (result.Successful) ClearManualPickup();
+            return result;
+        });
+
+        // Explicit operator evidence after a returned part or manual recovery.
+        // No movement, vacuum change, inventory change or automatic release.
+        private void ManualConfirmVisualRelease()
+        {
+            if (ManualBusy || !ManualSourceHeld || !ReferenceEquals(Machine, _manualPickup.Machine) ||
+                Machine.LeftVacuumPump || Machine.RightVacuumPump) return;
+            ClearManualPickup();
+            ManualStatus = "Operator visually confirmed release / recovery.";
+            NotifyManualChanged();
+        }
+
+        private void ClearManualPickup()
+        {
+            _manualPickup = null;
+            _pickStates = PickStates.Idle;
+            _feederOffset = new Point2D<double>();
+        }
+    }
+}

@@ -109,6 +109,7 @@
                         <TextBlock Text="Use on setup or after geometry changes." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,3" MinHeight="40" ToolTip="Check tape position and component presence; recalibrate when a verified geometry mismatch requires it."/>
                         <TextBlock Text="Routine tape and part check. No automatic advance." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
+                        <Button Content="Manual part manipulation" Click="OpenManualManipulation_Click" Style="{StaticResource WorkbenchButton}" Margin="0,6,0,0"/>
                         <Border Background="#232F3D" CornerRadius="6" Padding="8" Margin="0,6,0,0">
                           <StackPanel>
                             <TextBlock Text="MANUAL TAPE CONTROL" FontSize="11" FontWeight="Bold" Foreground="#A7D6FF"/>

@@ -31,6 +31,12 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             InitializeComponent();
         }
 
+        private void OpenManualManipulation_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(DataContext is IStripFeederViewModel vm) || vm.Current == null || vm.CurrentRow == null || vm.FeederFlowRunning) return;
+            new ManualPartManipulationWindow(vm) { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+
         private void OpenFeederCalibration_Click(object sender, RoutedEventArgs e)
         {
             if (!(DataContext is IStripFeederViewModel vm) || vm.Current == null)
