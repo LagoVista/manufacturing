@@ -26,6 +26,8 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         string ManualVacuum { get; }
         string ManualHead { get; }
         string ManualNozzle { get; }
+        string ManualPickHeight { get; }
+        bool ManualInspectionCameraActive { get; }
         void BeginManualManipulation();
         RelayCommand ManualGoCommand { get; }
         RelayCommand ManualPickCommand { get; }
