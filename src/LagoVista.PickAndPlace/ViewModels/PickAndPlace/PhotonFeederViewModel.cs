@@ -41,6 +41,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         // wait for its current read and take priority before the next slot.
         public bool IsBusBusy => Volatile.Read(ref _busOwner) == 1;
         private bool IsPhotonBusBusy => Volatile.Read(ref _busOwner) != 0;
+        private bool IsDiscoveryRunning => _discoveryGate.CurrentCount == 0;
         public bool ManualTestArmed { get => _armed; set { Set(ref _armed, value); RaiseCanExecuteChanged(); } }
         public string ManualDistanceText { get => _distanceText; set { Set(ref _distanceText, value); RaisePropertyChanged(nameof(ManualDistance)); RaiseCanExecuteChanged(); } }
         public double ManualDistance => double.TryParse(ManualDistanceText, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) ? value : double.NaN;
@@ -69,7 +70,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             _protocolHandler = protocolHandler ?? throw new ArgumentNullException(nameof(protocolHandler));
             ObserveMachine(Machine);
-            DiscoverFeedersCommand = CreatedMachineConnectedCommand(Discover, () => !IsBusBusy && IsManualSession());
+            DiscoverFeedersCommand = CreatedMachineConnectedCommand(Discover,
+                () => !IsBusBusy && !IsDiscoveryRunning && IsManualSession());
             IdentifyCommand = CreatedMachineConnectedCommand(async () => await TestSelectedAsync(FeederCommands.IdentifyFeeder), CanTest);
             InitializeCommand = CreatedMachineConnectedCommand(async () => await TestSelectedAsync(FeederCommands.Initialize), CanTest);
             AdvanceCommand = CreatedMachineConnectedCommand(async () => await TestSelectedAsync(FeederCommands.MoveFeedForward), CanMove);
@@ -243,7 +245,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 }
 
                 Status = "Cameras ready; automatic feeder discovery will run between machine operations.";
-                await DiscoverCoreAsync(machine, generation, token, waitForExistingScan: true);
+                var result = await DiscoverCoreAsync(machine, generation, token, waitForExistingScan: true);
+                if (!result.Successful && !token.IsCancellationRequested && Connected(machine, generation))
+                    Status = result.ErrorMessage;
             }
             catch (OperationCanceledException)
             {
@@ -408,7 +412,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public async void Discover()
         {
-            if (!IsManualSession() || IsBusBusy || !CanDispatchManualRequest()) return;
+            if (!IsManualSession() || IsBusBusy || IsDiscoveryRunning || !CanDispatchManualRequest()) return;
 
             var result = await DiscoverCoreAsync(MachineRepo.CurrentMachine,
                 Volatile.Read(ref _generation), CancellationToken.None, waitForExistingScan: false);
@@ -424,6 +428,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             else if (!await _discoveryGate.WaitAsync(0))
                 return InvokeResult.FromError("Feeder discovery is already running.");
 
+            RaiseCanExecuteChanged();
             try
             {
                 var count = SlotsToSearch;
@@ -523,8 +528,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 !string.Equals(id, known, StringComparison.OrdinalIgnoreCase))
                                 _initialized.TryRemove(slot, out _);
 
-                            DispatcherServices.Invoke(() =>
-                                DiscoveredFeeders.Add(new PhotonFeeder { Address = id, Slot = slot }));
+                            DiscoveredFeeders.Add(new PhotonFeeder { Address = id, Slot = slot });
                             Status = $"Slot {slot}: found {id}";
                         }
 
@@ -542,6 +546,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             finally
             {
                 _discoveryGate.Release();
+                RaiseCanExecuteChanged();
             }
         }
 
