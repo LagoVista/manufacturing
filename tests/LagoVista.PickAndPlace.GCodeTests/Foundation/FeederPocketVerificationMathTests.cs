@@ -5,6 +5,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
 {
     public class FeederPocketVerificationMathTests
     {
+        [TestCase(1, 30, false, 1)]
         [TestCase(2, 30, false, 2)]
         [TestCase(2, 30, true, 1)]
         [TestCase(30, 30, false, 30)]

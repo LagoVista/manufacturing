@@ -4,10 +4,10 @@ using System.Linq;
 namespace LagoVista.PickAndPlace.Models
 {
     /// <summary>
-    /// Version 2 is the executable client-side procedure: pocket evidence
-    /// is from processed rectangle frames, never an invented operator click.
-    /// The original published v1 operation definition remains unchanged.
-    /// The Manufacturing history API stores the supplied versioned contract.
+    /// The base client-side procedure uses version 2 and requires processed
+    /// rectangle-frame evidence, never an invented operator click. Scoped
+    /// version 4 installed-tape contracts omit the preceding-pocket step when
+    /// the current pocket is the first pocket. Published v1 remains unchanged.
     /// </summary>
     public enum StripFeederCalibrationScope
     {

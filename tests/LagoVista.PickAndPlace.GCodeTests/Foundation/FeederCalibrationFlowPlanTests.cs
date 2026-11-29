@@ -10,7 +10,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
     public class FeederCalibrationFlowPlanTests
     {
         [Test]
-        public void OneOriginAndBarcodeThenFourChecksPerInstalledTape()
+        public void FirstPocketRowsSkipPreviousEmptyAndOtherRowsKeepIt()
         {
             var feeder = new StripFeeder
             {
