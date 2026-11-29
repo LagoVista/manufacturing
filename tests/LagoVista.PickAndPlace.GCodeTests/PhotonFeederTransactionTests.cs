@@ -1,5 +1,6 @@
 using LagoVista.PickAndPlace.Interfaces;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.Machine;
+using LagoVista.PickAndPlace.Interfaces.ViewModels.Vision;
 using LagoVista.PickAndPlace.LumenSupport;
 using LagoVista.PickAndPlace.ViewModels.PickAndPlace;
 using Moq;
@@ -243,6 +244,79 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That((await _vm.InitializeFeederAsync(Slot, Id)).Successful, Is.False);
             Assert.That(_vm.IsInitialized(Slot, Id), Is.False);
             Assert.That(_handlers, Is.Null);
+        }
+
+        [Test]
+        public async Task StartupDiscoveryWaitsForBothCamerasAndYieldsBetweenMachineOperations()
+        {
+            var machineBusy = true;
+            var positionCameraReady = false;
+            var inspectionCameraReady = false;
+            _machine.SetupGet(m => m.IsPnPMachine).Returns(true);
+            _machine.SetupGet(m => m.Mode).Returns(LagoVista.Manufacturing.Models.OperatingMode.Manual);
+            _machine.SetupGet(m => m.Busy).Returns(() => machineBusy);
+            _machine.SetupGet(m => m.ToSendQueueCount).Returns(0);
+            _machine.SetupGet(m => m.UnacknowledgedBytesSent).Returns(0);
+
+            var positionCamera = new Mock<IImageCaptureService>();
+            positionCamera.SetupGet(c => c.IsCapturing).Returns(() => positionCameraReady);
+            var inspectionCamera = new Mock<IImageCaptureService>();
+            inspectionCamera.SetupGet(c => c.IsCapturing).Returns(() => inspectionCameraReady);
+            _machine.SetupGet(m => m.PositionImageCaptureService).Returns(positionCamera.Object);
+            _machine.SetupGet(m => m.PartInspectionCaptureService).Returns(inspectionCamera.Object);
+
+            _vm.SlotsToSearch = 2;
+            byte[] firstRequest = null;
+            byte[] secondRequest = null;
+            _respond = request =>
+            {
+                if (request[1] == 1) firstRequest = request;
+                if (request[1] == 2) secondRequest = request;
+            };
+
+            // The VM was constructed before the PnP connection became active.
+            _machine.Raise(m => m.MachineConnected += null, EventArgs.Empty);
+            await Task.Delay(50);
+            Assert.That(_sent, Is.Empty, "Discovery must wait for both cameras.");
+
+            positionCameraReady = true;
+            await Task.Delay(50);
+            Assert.That(_sent, Is.Empty, "The inspection camera must also be ready.");
+
+            inspectionCameraReady = true;
+            await Task.Delay(50);
+            Assert.That(_sent, Is.Empty, "Discovery must wait while the machine is busy.");
+
+            machineBusy = false;
+            await WaitUntilAsync(() => firstRequest != null, "The first feeder query was not sent.");
+            Assert.That(_sent.Count, Is.EqualTo(1));
+
+            // Complete the first read while a calibration operation has taken the machine.
+            machineBusy = true;
+            Emit(firstRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[1]);
+            await Task.Delay(100);
+            Assert.That(_sent.Count, Is.EqualTo(1), "The next slot must wait for the machine to become idle.");
+
+            machineBusy = false;
+            await WaitUntilAsync(() => secondRequest != null, "The second feeder query did not resume.");
+            Emit(secondRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: secondRequest[1]);
+            await WaitUntilAsync(() => _vm.Status != null && _vm.Status.StartsWith("Scan complete: 2 found"),
+                "Background feeder discovery did not complete.");
+
+            Assert.That(_sent, Is.EqualTo(new[] { FeederCommands.GetId, FeederCommands.GetId }));
+            Assert.That(_vm.DiscoveredFeeders.Count, Is.EqualTo(2));
+            Assert.That(_handlers, Is.Null);
+        }
+
+        private static async Task WaitUntilAsync(Func<bool> condition, string failureMessage)
+        {
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                if (condition()) return;
+                await Task.Delay(10);
+            }
+
+            Assert.Fail(failureMessage);
         }
     }
 }
