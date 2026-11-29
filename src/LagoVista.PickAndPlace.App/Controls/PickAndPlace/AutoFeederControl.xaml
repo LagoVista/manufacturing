@@ -2,6 +2,7 @@
              x:TypeArguments="vm:IAutoFeederViewModel"                        
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:scm="clr-namespace:System.ComponentModel;assembly=WindowsBase"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:LagoVista.PickAndPlace.App.Controls.PickAndPlace"
@@ -14,6 +15,11 @@
              d:DesignHeight="450" d:DesignWidth="800">
     <Grid Background="#181F29">
     <Grid.Resources>
+        <CollectionViewSource x:Key="FeedersBySlot" Source="{Binding Feeders}">
+            <CollectionViewSource.SortDescriptions>
+                <scm:SortDescription PropertyName="Slot" Direction="Ascending"/>
+            </CollectionViewSource.SortDescriptions>
+        </CollectionViewSource>
         <local:FeederDiscoveryStatusConverter x:Key="FeederDiscoveryStatusConverter"/>
         <Style x:Key="WorkbenchButton" TargetType="Button">
             <Setter Property="Background" Value="#246CA5"/><Setter Property="Foreground" Value="White"/>
@@ -65,7 +71,7 @@
               <Border Background="#202B38" CornerRadius="8" Padding="10" Margin="0,0,10,0">
                 <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <StackPanel Margin="0,0,0,8"><TextBlock Text="CONFIGURED FEEDERS" FontSize="12" Foreground="#A7D6FF" FontWeight="Bold"/><TextBlock Text="{Binding Feeders.Count, StringFormat='{}{0} feeders'}" FontSize="22" FontWeight="SemiBold" Margin="0,3"/></StackPanel>
-                  <ListBox Grid.Row="1" ItemsSource="{Binding Feeders}" SelectedItem="{Binding Current, Mode=TwoWay}" Style="{StaticResource IdleFeederList}" Background="#202B38" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                  <ListBox Grid.Row="1" ItemsSource="{Binding Source={StaticResource FeedersBySlot}}" SelectedItem="{Binding Current, Mode=TwoWay}" Style="{StaticResource IdleFeederList}" Background="#202B38" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,6"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value>
                       <ControlTemplate TargetType="ListBoxItem"><Border x:Name="Tile" Background="#2A3949" BorderBrush="#3C4E61" BorderThickness="1" CornerRadius="6" Padding="10"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="Background" Value="#28567C"/><Setter TargetName="Tile" Property="BorderBrush" Value="#6FB9F5"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="#8AC7F5"/></Trigger></ControlTemplate.Triggers></ControlTemplate>
                     </Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
@@ -348,7 +354,7 @@
             <ColumnDefinition Width="33*"></ColumnDefinition>
         </Grid.ColumnDefinitions>
 
-        <DataGrid ItemsSource="{Binding Feeders}" Grid.RowSpan="2" CanUserAddRows="false" AutoGenerateColumns="False" SelectedItem="{Binding Current, Mode=TwoWay}" IsReadOnly="True">
+        <DataGrid ItemsSource="{Binding Source={StaticResource FeedersBySlot}}" Grid.RowSpan="2" CanUserAddRows="false" AutoGenerateColumns="False" SelectedItem="{Binding Current, Mode=TwoWay}" IsReadOnly="True">
             <DataGrid.Columns>
                 <DataGridTextColumn Width="40" Header="Slot" Binding="{Binding Slot}" ></DataGridTextColumn>
                 <DataGridTextColumn Width="*" Header="Part Name" Binding="{Binding Name}" x:Name="Name" ></DataGridTextColumn>

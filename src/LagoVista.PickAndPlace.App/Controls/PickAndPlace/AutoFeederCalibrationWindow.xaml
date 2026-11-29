@@ -1,11 +1,17 @@
 <Window x:Class="LagoVista.PickAndPlace.App.Controls.PickAndPlace.AutoFeederCalibrationWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:scm="clr-namespace:System.ComponentModel;assembly=WindowsBase"
  xmlns:cal="clr-namespace:LagoVista.PickAndPlace.App.Controls.Machine.Calibration"
  Title="Automatic Feeder Calibration" Width="1060" Height="740" MinWidth="860" MinHeight="610"
  WindowStartupLocation="CenterOwner" ResizeMode="CanResize" ShowInTaskbar="False"
  Background="#181F29" Foreground="White" Closing="Window_Closing">
  <Window.Resources>
+        <CollectionViewSource x:Key="FeedersBySlot" Source="{Binding Feeders}">
+            <CollectionViewSource.SortDescriptions>
+                <scm:SortDescription PropertyName="Slot" Direction="Ascending"/>
+            </CollectionViewSource.SortDescriptions>
+        </CollectionViewSource>
   <Style x:Key="WorkbenchButton" TargetType="Button">
    <Setter Property="Background" Value="#246CA5"/><Setter Property="Foreground" Value="White"/>
    <Setter Property="BorderBrush" Value="#4D94CD"/><Setter Property="Padding" Value="8,6"/>
@@ -32,7 +38,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel>
       <TextBlock Text="SELECT FEEDER" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
-      <ComboBox ItemsSource="{Binding Feeders}" SelectedItem="{Binding Current, Mode=TwoWay}" Style="{StaticResource WhenIdle}" MinHeight="32" Margin="0,5,0,5">
+      <ComboBox ItemsSource="{Binding Source={StaticResource FeedersBySlot}}" SelectedItem="{Binding Current, Mode=TwoWay}" Style="{StaticResource WhenIdle}" MinHeight="32" Margin="0,5,0,5">
        <ComboBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Slot, StringFormat='Slot {0}'}" Foreground="#172637" FontWeight="Bold"/><TextBlock Text="{Binding Name}" Foreground="#172637"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
       </ComboBox>
       <TextBlock Text="{Binding Current.Component.Text}" TextWrapping="Wrap" FontWeight="SemiBold"/>
