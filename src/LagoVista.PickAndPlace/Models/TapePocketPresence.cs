@@ -14,7 +14,10 @@ namespace LagoVista.PickAndPlace.Models
         public static double Distance(double[] a,double[] b)
             => Valid(a)&&Valid(b) ? Math.Sqrt(a.Zip(b,(x,y)=>(x-y)*(x-y)).Average()) : double.PositiveInfinity;
 
-        private static double MatchLimit(double separation) => Math.Min(0.09,separation*0.30);
+        // Allow slightly more occupied appearance variation without relaxing
+        // the empty classification that can initiate automatic tape advancement.
+        private static double OccupiedMatchLimit(double separation) => Math.Min(0.09,separation*0.40);
+        private static double EmptyMatchLimit(double separation) => Math.Min(0.09,separation*0.30);
 
         // Read-only diagnostics use the same distance and thresholds as Evaluate.
         public static string DescribeMatch(double[] sample,double[] occupied,double[] empty)
@@ -26,7 +29,7 @@ namespace LagoVista.PickAndPlace.Models
             if(!Valid(sample)) return "No usable appearance sample.";
             var a=Distance(sample,occupied);
             var b=Distance(sample,empty);
-            return FormattableString.Invariant($"Distance: occupied {a:F3} / empty {b:F3} | Match max {MatchLimit(separation):F3} | Separation {separation:F3}");
+            return FormattableString.Invariant($"Distance: occupied {a:F3} / empty {b:F3} | Match max occupied {OccupiedMatchLimit(separation):F3} / empty {EmptyMatchLimit(separation):F3} | Separation {separation:F3}");
         }
 
         public static PocketPresenceDecision Evaluate(double[] sample,double[] occupied,double[] empty)
@@ -36,9 +39,8 @@ namespace LagoVista.PickAndPlace.Models
             if(separation<MinimumSeparation) return PocketPresenceDecision.Ambiguous;
             var a=Distance(sample,occupied);
             var b=Distance(sample,empty);
-            var limit=MatchLimit(separation);
-            if(a<=limit && b>=separation*0.60) return PocketPresenceDecision.Present;
-            if(b<=limit && a>=separation*0.60) return PocketPresenceDecision.Empty;
+            if(a<=OccupiedMatchLimit(separation) && b>=separation*0.60) return PocketPresenceDecision.Present;
+            if(b<=EmptyMatchLimit(separation) && a>=separation*0.60) return PocketPresenceDecision.Empty;
             return PocketPresenceDecision.Ambiguous;
         }
     }

@@ -138,7 +138,7 @@ namespace LagoVista.PickAndPlace.GCodeTests
                 start.AddMilliseconds(n*100),"a",S(.5),S(.2));
             for(int n=1;n<=3;n++) Observe(n,.35);
             Assert.That(tracker.Diagnostic,Does.Contain("No confident match"));
-            Assert.That(tracker.Diagnostic,Does.Contain("Match max 0.090"));
+            Assert.That(tracker.Diagnostic,Does.Contain("Match max occupied 0.090 / empty 0.090"));
             Assert.That(Observe(4,.5),Is.EqualTo(PocketPresenceDecision.Ambiguous));
             Assert.That(tracker.Diagnostic,Does.Contain("Unstable appearance"));
             Observe(5,.5);
@@ -156,9 +156,23 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(TapePocketPresence.Evaluate(S(.490),occupied,empty),Is.EqualTo(PocketPresenceDecision.Present));
             Assert.That(TapePocketPresence.Evaluate(S(.422),occupied,empty),Is.EqualTo(PocketPresenceDecision.Empty));
             Assert.That(TapePocketPresence.Evaluate(S(.456),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
-            Assert.That(TapePocketPresence.Evaluate(S(.470),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.Evaluate(S(.470),occupied,empty),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(TapePocketPresence.Evaluate(S(.464),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
             Assert.That(TapePocketPresence.Evaluate(S(.500),occupied,S(.445)),Is.EqualTo(PocketPresenceDecision.Ambiguous));
-            Assert.That(TapePocketPresence.DescribeMatch(S(.490),occupied,empty),Does.Contain("Match max 0.026"));
+            Assert.That(TapePocketPresence.DescribeMatch(S(.490),occupied,empty),Does.Contain("Match max occupied 0.035 / empty 0.026"));
+        }
+
+        [Test]
+        public void OccupiedTrialToleranceDoesNotRelaxEmptyClassification()
+        {
+            var occupied=S(.500);
+            var empty=S(.428);
+            // 0.025 from occupied, beyond the former 0.0216 gate.
+            Assert.That(TapePocketPresence.Evaluate(S(.475),occupied,empty),Is.EqualTo(PocketPresenceDecision.Present));
+            // Equivalent distance from empty must not trigger advancement.
+            Assert.That(TapePocketPresence.Evaluate(S(.453),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.Evaluate(S(.464),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.Evaluate(S(.438),occupied,empty),Is.EqualTo(PocketPresenceDecision.Empty));
         }
 
         [Test]
