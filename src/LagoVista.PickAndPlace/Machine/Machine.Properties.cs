@@ -315,7 +315,7 @@ namespace LagoVista.PickAndPlace
             _topGreen = green;
             _topBlue = blue;
             if (Connected && SupportsTopIllumination)
-                _topIllumination.Stop();
+                _topIllumination.ProfileChanged();
             RaisePropertyChanged(nameof(TopPower));
             RaisePropertyChanged(nameof(TopRed));
             RaisePropertyChanged(nameof(TopBlue));
@@ -377,7 +377,6 @@ namespace LagoVista.PickAndPlace
         private volatile bool _topLightOn;
         private volatile bool _topLightDesiredOn;
         private readonly TopCameraIllumination _topIllumination;
-        private TopCameraIllumination.Lease _manualTopLightLease;
         private readonly object _topLightCommandGate = new object();
         private readonly Queue<string> _topLightCommands = new Queue<string>();
         private bool _topLightSending;
@@ -470,10 +469,8 @@ namespace LagoVista.PickAndPlace
                 capture.CameraType != CameraTypes.Position)
                 throw new InvalidOperationException("A connected live position camera is required for illumination.");
 
-            // Automatic work supersedes a preview, never another acquisition.
-            _manualTopLightLease?.Dispose();
-            _manualTopLightLease = null;
-            // Confirm any preceding OFF before granting the next ON.
+            // Automatic work supersedes the idle preview, never another acquisition.
+            // Drain any preceding command before granting the next acquisition.
             if (PendingTopLightCommands != 0 || _topLightTransportFault != null)
                 await WaitForTopLightCommandAsync();
             var lease = _topIllumination.Begin(capture.Profile?.LightOn ?? _topLightRequested,
@@ -501,7 +498,7 @@ namespace LagoVista.PickAndPlace
             }
             catch
             {
-                lease.Dispose();
+                lease.Abort();
                 if (Connected) await WaitForTopLightCommandAsync();
                 throw;
             }
@@ -515,14 +512,10 @@ namespace LagoVista.PickAndPlace
                 if (!value)
                 {
                     _topIllumination.Stop();
-                    _manualTopLightLease?.Dispose();
-                    _manualTopLightLease = null;
                     return;
                 }
                 if (!Connected || _topLightDisconnecting) return;
-                _manualTopLightLease?.Dispose();
-                _manualTopLightLease = null;
-                try { _manualTopLightLease = _topIllumination.Begin(true, TimeSpan.FromMinutes(3)); }
+                try { _topIllumination.Preview(); }
                 catch (InvalidOperationException ex) { AddStatusMessage(StatusMessageTypes.Warning, ex.Message); }
             }
         }

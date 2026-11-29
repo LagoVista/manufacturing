@@ -16,10 +16,61 @@ namespace LagoVista.PickAndPlace.Models
         private readonly Action<bool> _command;
         private Lease _active;
         private Exception _offFault;
+        private readonly TimeSpan _idleTimeout;
+        private Timer _idleTimer;
 
-        public TopCameraIllumination(Action<bool> command)
+        public TopCameraIllumination(Action<bool> command, TimeSpan? idleTimeout = null)
         {
             _command = command ?? throw new ArgumentNullException(nameof(command));
+            _idleTimeout = idleTimeout ?? TimeSpan.Zero;
+            if (_idleTimeout < TimeSpan.Zero || _idleTimeout.TotalMilliseconds > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(idleTimeout));
+        }
+
+        private void CancelIdleTimer()
+        {
+            _idleTimer?.Dispose();
+            _idleTimer = null;
+        }
+
+        private void StartIdleTimer()
+        {
+            CancelIdleTimer();
+            Timer timer = null;
+            timer = new Timer(_ =>
+            {
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(_idleTimer, timer)) return;
+                    CancelIdleTimer();
+                    try { _command(false); }
+                    catch (Exception ex) { _offFault = ex; }
+                }
+            }, null, _idleTimeout, Timeout.InfiniteTimeSpan);
+            _idleTimer = timer;
+        }
+
+        // Refresh only an existing viewing window, not the acquisition watchdog.
+        public void RecordActivity()
+        {
+            lock (_gate)
+            {
+                if (_idleTimer != null) StartIdleTimer();
+            }
+        }
+
+        public void Preview()
+        {
+            using (Begin(true, TimeSpan.FromMinutes(5))) { }
+        }
+
+        // Passive profile changes must not extinguish or extend an idle preview.
+        public void ProfileChanged()
+        {
+            lock (_gate)
+            {
+                if (_active != null) Stop();
+            }
         }
 
         public Lease Begin(bool requested, TimeSpan maximum, CancellationToken cancellation = default)
@@ -36,7 +87,8 @@ namespace LagoVista.PickAndPlace.Models
                 if (_offFault != null)
                     throw new InvalidOperationException("Top-camera OFF previously failed. Explicitly switch OFF before starting another acquisition.", _offFault);
 
-                lease = new Lease(this, maximum, cancellation);
+                CancelIdleTimer();
+                lease = new Lease(this, requested, maximum, cancellation);
                 _active = lease;
                 try
                 {
@@ -65,7 +117,7 @@ namespace LagoVista.PickAndPlace.Models
             }
             catch
             {
-                lease.Dispose();
+                lease.Abort();
                 throw;
             }
         }
@@ -75,6 +127,7 @@ namespace LagoVista.PickAndPlace.Models
         {
             lock (_gate)
             {
+                CancelIdleTimer();
                 if (_active == null)
                 {
                     try
@@ -108,7 +161,10 @@ namespace LagoVista.PickAndPlace.Models
                 lease.Timer?.Dispose();
                 try
                 {
-                    _command(false);
+                    if (reason == EndReason.Completed && lease.Requested && _idleTimeout > TimeSpan.Zero)
+                        StartIdleTimer();
+                    else
+                        _command(false);
                 }
                 catch (Exception ex)
                 {
@@ -127,13 +183,13 @@ namespace LagoVista.PickAndPlace.Models
         public sealed class Acquisition : IAsyncDisposable
         {
             private readonly Lease _lease;
-            private readonly Func<System.Threading.Tasks.Task> _waitForOff;
+            private readonly Func<System.Threading.Tasks.Task> _waitForCommand;
             private int _disposed;
 
-            public Acquisition(Lease lease, Func<System.Threading.Tasks.Task> waitForOff)
+            public Acquisition(Lease lease, Func<System.Threading.Tasks.Task> waitForCommand)
             {
                 _lease = lease;
-                _waitForOff = waitForOff;
+                _waitForCommand = waitForCommand;
             }
 
             public void ThrowIfInvalid() => _lease.ThrowIfInvalid();
@@ -142,7 +198,7 @@ namespace LagoVista.PickAndPlace.Models
             {
                 if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
                 _lease.Dispose();
-                await _waitForOff();
+                await _waitForCommand();
             }
         }
 
@@ -154,14 +210,16 @@ namespace LagoVista.PickAndPlace.Models
             private readonly Stopwatch _elapsed = Stopwatch.StartNew();
             private readonly TimeSpan _maximum;
             private readonly CancellationToken _cancellation;
+            internal bool Requested { get; }
             internal Timer Timer;
             internal CancellationTokenRegistration Registration;
             internal EndReason Reason { get; set; }
             public Exception OffError { get; internal set; }
 
-            internal Lease(TopCameraIllumination owner, TimeSpan maximum, CancellationToken cancellation)
+            internal Lease(TopCameraIllumination owner, bool requested, TimeSpan maximum, CancellationToken cancellation)
             {
                 _owner = owner;
+                Requested = requested;
                 _maximum = maximum;
                 _cancellation = cancellation;
             }
@@ -187,9 +245,18 @@ namespace LagoVista.PickAndPlace.Models
                 }
             }
 
+            public void Abort()
+            {
+                _owner.End(this, EndReason.Failed);
+                Registration.Dispose();
+                if (OffError != null)
+                    throw new InvalidOperationException("Top-camera OFF command failed.", OffError);
+            }
+
             public void Dispose()
             {
-                _owner.End(this, EndReason.Completed);
+                _owner.End(this, _cancellation.IsCancellationRequested ? EndReason.Cancelled :
+                    _elapsed.Elapsed >= _maximum ? EndReason.Timeout : EndReason.Completed);
                 Registration.Dispose();
                 if (OffError != null)
                     throw new InvalidOperationException("Top-camera OFF command failed.", OffError);

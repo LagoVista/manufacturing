@@ -307,6 +307,15 @@ namespace LagoVista.PickAndPlace
 
             if (AssertConnected())
             {
+                    // Movement refreshes an already-lit viewing window; polling does not.
+                    foreach (var motion in cmds)
+                    {
+                        if (System.Text.RegularExpressions.Regex.IsMatch(motion, @"^\s*G(?:0?[0-3]|28)(?=\s|[XYZABF]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        {
+                            _topIllumination.RecordActivity();
+                            break;
+                        }
+                    }
                     lock (_queueAccessLocker)
                     {
                         foreach (var gCodeCommands in cmds)
@@ -436,6 +445,7 @@ namespace LagoVista.PickAndPlace
             RaisePropertyChanged(nameof(ViewType));
 
             ConfigureTopLight(false, 0xff, 0xff, 0xff, 0xFF);
+            if (Connected && SupportsTopIllumination) TopLightOn = false;
             ConfigureBottomLight(false, 0xff, 0xff, 0xff, 0xFF);
             LeftVacuumPump = false;
             RightVacuumPump = false;

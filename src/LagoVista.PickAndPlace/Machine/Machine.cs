@@ -38,7 +38,7 @@ namespace LagoVista.PickAndPlace
 
         public Machine()
         {
-            _topIllumination = new TopCameraIllumination(SubmitTopLightCommand);
+            _topIllumination = new TopCameraIllumination(SubmitTopLightCommand, TimeSpan.FromMinutes(5));
             Settings = new Manufacturing.Models.Machine()
             {
                 Name = "No Machine",

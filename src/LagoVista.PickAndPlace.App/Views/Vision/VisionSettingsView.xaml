@@ -43,7 +43,7 @@
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="6,6,6,8" VerticalAlignment="Center">
             <Button Style="{StaticResource CommandButton}" Width="190" Margin="0,0,8,0"
-                    Command="{Binding PreviewTopLightCommand}" Content="Preview Top Light (3 min)"/>
+                    Command="{Binding PreviewTopLightCommand}" Content="Preview Top Light (5 min idle)"/>
             <Button Style="{StaticResource CommandButton}" Width="110" Margin="0,0,12,0"
                     Command="{Binding TurnOffTopLightCommand}" Content="Turn Light Off"/>
             <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}"

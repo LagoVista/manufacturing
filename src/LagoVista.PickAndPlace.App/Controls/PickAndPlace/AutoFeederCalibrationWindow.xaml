@@ -86,7 +86,7 @@
      <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}" Caption="LIVE POSITION CAMERA"/>
     </Border>
     <WrapPanel Grid.Row="1" Margin="0,6,0,0">
-     <Button Content="Preview light (3 min)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
+     <Button Content="Preview light (5 min idle)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
      <Button Content="Light OFF" Command="{Binding TurnOffPreviewLightCommand}" Style="{StaticResource WorkbenchButton}"/>
      <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}" VerticalAlignment="Center" FontSize="12"/>
     </WrapPanel>

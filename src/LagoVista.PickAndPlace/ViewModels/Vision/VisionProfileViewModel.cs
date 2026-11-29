@@ -93,11 +93,11 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
                 }
 
                 // Existing explicit manual preview lease: ON now, automatic OFF
-                // after 3 minutes. Does not modify/save VisionProfile.LightOn.
+                // after 5 minutes of inactivity. Does not modify/save VisionProfile.LightOn.
                 machine.TopLightOn = true;
                 await Task.Delay(100);
                 TopLightPreviewStatus = machine.TopLightOn
-                    ? "TOP LIGHT ON — 3-minute safety timeout. Use Turn Light Off to stop sooner."
+                    ? "TOP LIGHT ON — 5-minute inactivity timeout. Use Turn Light Off to stop sooner."
                     : "Top-light ON was not retained. Check machine status for a transport error.";
             }
             catch (Exception ex)

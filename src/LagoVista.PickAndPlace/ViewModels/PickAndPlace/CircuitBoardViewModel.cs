@@ -323,7 +323,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
             finally
             {
-                if (selectedBoardProfile && machine?.Connected == true)
+                if (selectedBoardProfile && !IsBoardAligned && machine?.Connected == true)
                 {
                     try { machine.TopLightOn = false; }
                     catch (Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning, "Top light OFF command failed: " + ex.Message); }

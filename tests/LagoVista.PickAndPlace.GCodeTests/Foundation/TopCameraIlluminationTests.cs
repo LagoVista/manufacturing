@@ -194,6 +194,46 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public void CompletedAcquisitionRemainsLitUntilIdleExpiry()
+        {
+            using var off = new ManualResetEventSlim();
+            var gate = new TopCameraIllumination(on => { if (!on) off.Set(); }, TimeSpan.FromMilliseconds(250));
+            using (var lease = gate.Begin(true, Window)) lease.ThrowIfInvalid();
+            Assert.That(off.IsSet, Is.False);
+            Assert.That(off.Wait(TimeSpan.FromSeconds(3)), Is.True);
+        }
+
+        [Test]
+        public void PreviewAndMotionRefreshIdleButNeverTurnOnAnOffLamp()
+        {
+            var commands = new List<bool>();
+            var gate = new TopCameraIllumination(commands.Add, Window);
+            gate.RecordActivity();
+            Assert.That(commands, Is.Empty);
+            gate.Preview();
+            gate.RecordActivity();
+            gate.ProfileChanged();
+            Assert.That(commands, Is.EqualTo(new[] { true }));
+            gate.Stop();
+            gate.RecordActivity();
+            Assert.That(commands, Is.EqualTo(new[] { true, false }));
+        }
+
+        [Test]
+        public void NewAcquisitionSupersedesIdleTimerAndCancellationStillStopsImmediately()
+        {
+            var commands = new List<bool>();
+            var gate = new TopCameraIllumination(commands.Add, Window);
+            gate.Preview();
+            using var cancellation = new CancellationTokenSource();
+            using var lease = gate.Begin(true, Window, cancellation.Token);
+            gate.RecordActivity();
+            cancellation.Cancel();
+            Assert.That(commands, Is.EqualTo(new[] { true, true, false }));
+            Assert.Throws<OperationCanceledException>(() => lease.ThrowIfInvalid());
+        }
+
+        [Test]
         public void PreCancelledOperationNeverSubmitsOn()
         {
             var commands = new List<bool>();

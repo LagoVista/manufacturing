@@ -79,12 +79,6 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             cameraList.Insert(0, EntityHeader.Create("-1", "-select camera-"));
             vm.CameraList = new System.Collections.ObjectModel.ObservableCollection<EntityHeader>(cameraList);
             var dialog = new VisionSettingsView { Owner = Window.GetWindow(this), DataContext = vm };
-            var machine = ViewModel.Machine;
-            dialog.Closed += (_, __) =>
-            {
-                try { if (machine?.Connected == true) machine.TopLightOn = false; }
-                catch (System.Exception ex) { machine?.AddStatusMessage(StatusMessageTypes.Warning, "Top light OFF failed: " + ex.Message); }
-            };
             dialog.Show();
         }
 
