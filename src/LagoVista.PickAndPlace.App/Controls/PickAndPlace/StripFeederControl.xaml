@@ -203,9 +203,11 @@
                 <TextBlock Text="STRIP FEEDER GEOMETRY" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
                 <CheckBox Content="Use calculated geometry" IsChecked="{Binding UseCalculated, Mode=TwoWay}" Foreground="White" Margin="0,6,0,6"/>
                 <UniformGrid Columns="2">
+                  <Button Content="Set feeder origin" Command="{Binding SetFeederOriginCommand}" Style="{StaticResource WorkbenchButton}"/>
                   <Button Content="Go to origin" Command="{Binding GoToFeederOriginCommand}" Style="{StaticResource WorkbenchButton}"/>
-                  <Button Content="Go to reference hole" Command="{Binding GoToFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Set first tape hole" Command="{Binding SetFirstFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
                   <Button Content="Go to first tape hole" Command="{Binding GoToFirstFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Set last tape hole" Command="{Binding SetLastFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
                   <Button Content="Go to last tape hole" Command="{Binding GoToLastFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
                   <Button Content="Find last hole" Command="{Binding FindLastFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
                   <Button Content="Go to current part" Command="{Binding GoToCurrentPartCommand}" Style="{StaticResource WorkbenchButton}"/>
