@@ -191,13 +191,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return InvokeResult.FromError("Could not identify location of current part.");
             }
 
-            var pickHeight = source?.Height ?? PickHeight;
-            if (!pickHeight.HasValue)
-                return InvokeResult.FromError("No pick height configured for the selected feeder.");
-
             var toolHead = source?.Head ?? FindCompatibleHead();
             if (toolHead == null)
                 return InvokeResult.FromError("No tool head with the required nozzle is available.");
+            var pickHeight=source?.Height??ResolvePickHeight(toolHead);
+            if(!pickHeight.HasValue)
+                return InvokeResult.FromError("No pick height configured for feeder or selected tool head.");
 
             Machine.SendSafeMoveHeight();
             var idle = await Machine.SpinUntilIdleAsync();
@@ -357,7 +356,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return InvokeResult.FromError("Could not resolve return pocket.");
                 point = pocket + CurrentComponentPackage.PickOffset;
             }
-            var height = source?.Height ?? PickHeight;
+            var height = source?.Height ?? ResolvePickHeight(Machine.CurrentMachineToolHead);
             if (!height.HasValue)
                 return InvokeResult.FromError("No pick height configured for return.");
 

@@ -104,6 +104,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private void PhotonFeederViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if(e.PropertyName==nameof(IPhotonFeederViewModel.IsBusBusy) && PhotonFeederViewModel.IsBusBusy)
+                _validatedManualGeometry=null;
             RaisePropertyChanged(nameof(ConfiguredFeedUncertain));
             RaisePropertyChanged(nameof(ConfiguredFeederStatus));
             RaiseCanExecuteChanged();
@@ -612,6 +614,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if(PlacementBusy || value==_sessionOnlyCalibration) return;
                 Set(ref _sessionOnlyCalibration,value);
                 _sessionTapeCalibration=null;
+                _validatedManualGeometry=null;
                 RaiseCanExecuteChanged();
             }
         }
@@ -631,6 +634,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             public double[] Occupied,Empty;
         }
         private SessionTapeCalibration _sessionTapeCalibration;
+        // Fresh optical validation of the current pocket, for supervised pickup.
+        // Never overwrite the persisted calibration or use this in job execution.
+        private SessionTapeCalibration _validatedManualGeometry;
         private bool SessionCalibrationValid(IMachine machine,AutoFeeder feeder,SessionTapeCalibration session)
         {
             if(session==null || feeder==null || !ReferenceEquals(session.Machine,machine) ||
@@ -716,6 +722,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var expectedPickup=sessionOnly?session.Pickup:pickup.Result;
             var recalibrate=false;
             var completed=false;
+            var keepPreview=false;
+            SessionTapeCalibration validated=null;
+            _validatedManualGeometry=null;
             _placementRunning=true;
             RaiseCanExecuteChanged();
             try
@@ -735,23 +744,26 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         throw new InvalidOperationException("Saved feeder geometry changed during validation.");
                 }
                 Check();
-                // Existing navigation and tape-hole detector; validation never jogs
-                // or saves. Use the saved measured reference rather than nominal phase.
+                // Use the saved tape phase, then translate the current pocket
+                // by the observed hole displacement. No persistent geometry save.
                 await NavigateGeometryAsync(GeometryTarget.TapeHole,true,Check,expectedHole);
                 Check();
                 await MeasureTapeHoleAsync(false,true,Check,validationHole:expectedHole);
                 Check();
                 if(!ProposedPickupValid()) throw new InvalidOperationException("Tape reference not verified.");
-                if(BoardRigidTransform.Distance(_measuredTapeHole,expectedHole)>0.20)
+                var tapeShift=_measuredTapeHole-expectedHole;
+                keepPreview=true;
+                if(!AutoFeederPlacementMath.TryTranslatePickup(expectedHole,_measuredTapeHole,expectedPickup,
+                    machine.Settings.WorkAreaSize,out var correctedPickup))
                 {
                     recalibrate=true;
-                    PlacementStatus="Tape geometry shifted; full calibration required.";
+                    PlacementStatus="Tape shift outside the saved hole phase; calibration required.";
                 }
                 else
                 {
-                    await NavigateGeometryAsync(GeometryTarget.Pickup,true,Check,expectedPickup);
+                    await NavigateGeometryAsync(GeometryTarget.Pickup,true,Check,correctedPickup);
                     Check();
-                    await CenterPocketAsync(true,Check,validateOnly:true,session:session);
+                    await CenterPocketAsync(true,Check,validateOnly:true,session:session,validationTarget:correctedPickup);
                     Check();
                     if(teachOccupied.HasValue)
                     {
@@ -759,7 +771,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         else await SavePresenceReferenceAsync(machine,feeder,Check,teachOccupied.Value);
                     }
                     else
-                        PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}Tape and pocket geometry verified | {PresenceSummary(_verifiedPresence)} | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
+                        PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}Tape and pocket geometry verified | Current tape correction {FormatGeometry(tapeShift)} mm (not saved) | {PresenceSummary(_verifiedPresence)} | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
+                    validated=new SessionTapeCalibration
+                    {
+                        Machine=machine,Feeder=feeder,ComponentId=feeder.Component?.Id,PackageId=package.PackageId,
+                        FeederId=feeder.FeederId,Slot=feeder.Slot,Generation=generation,Rotation=_proposalRotation,
+                        Landmark=landmark.Result,BaselinePickup=pickup.Result,Hole=_measuredTapeHole,Pickup=_verifiedPocket
+                    };
                     completed=true;
                 }
             }
@@ -768,16 +786,23 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 recalibrate=true;
                 PlacementStatus=ex.Message;
             }
+            catch(PocketNotObservedException ex)
+            {
+                PlacementStatus="Validation stopped: "+ex.Message;
+                machine?.AddStatusMessage(StatusMessageTypes.Warning,PlacementStatus);
+            }
             catch(Exception ex)
             {
+                keepPreview=false;
                 PlacementStatus="Validation stopped: "+ex.Message;
                 machine?.AddStatusMessage(StatusMessageTypes.Warning,PlacementStatus);
             }
             finally
             {
                 ClearPickupProposal();
-                if(machine?.Connected==true)
-                    try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
+                if(completed) _validatedManualGeometry=validated;
+                if(machine?.Connected==true && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current))
+                    try { machine.TopLightOn=completed || keepPreview; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                 _placementRunning=false;
                 RaiseCanExecuteChanged();
             }
@@ -1121,6 +1146,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private void ClearPickupProposal()
         {
+            _validatedManualGeometry=null;
             _proposedPickup = null;
             _measuredTapeHole = null;
             _verifiedPocket = null;
@@ -1178,7 +1204,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             PlacementStatus=$"Pocket phase selected at {FormatGeometry(selected)}. Verifying final pickup.";
         }
 
-        private async Task CenterPocketAsync(bool inSequence=false, Action sequenceCheck=null, bool validateOnly=false, SessionTapeCalibration session=null,bool sessionOnly=false,bool probeOnly=false)
+        private async Task CenterPocketAsync(bool inSequence=false, Action sequenceCheck=null, bool validateOnly=false, SessionTapeCalibration session=null,bool sessionOnly=false,bool probeOnly=false,Point2D<double> validationTarget=null)
         {
             if (!inSequence && (!CanNavigateGeometry() || !ProposedPickupValid())) return;
             sequenceCheck?.Invoke();
@@ -1190,7 +1216,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _verifiedPresence=PocketPresenceDecision.Ambiguous;
             _verifiedPresenceContext=null;
             _presenceReferenceSource="not taught";
-            var expected=validateOnly ? (session?.Pickup ?? FindPickLocation().Result) : _proposedPickup;
+            var expected=validateOnly ? (validationTarget ?? session?.Pickup ?? FindPickLocation().Result) : _proposedPickup;
             var approach=new Point2D<double>(expected.X,expected.Y);
             var package=CurrentComponentPackage;
             var componentId=CurrentComponent?.Id;
@@ -1337,7 +1363,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. {PresenceSummary(_verifiedPresence)}.";
                             break;
                         }
-                        if(validateOnly) throw new PocketGeometryMismatchException($"Pocket outside validation tolerance ({residual:F3} mm); recalibration required.");
+                        if(validateOnly && (validationTarget==null || attempt!=0))
+                            throw new PocketGeometryMismatchException($"Pocket outside validation tolerance ({residual:F3} mm); recalibration required.");
                         if(attempt!=0)
                             throw new InvalidOperationException($"Pocket residual {residual:F3} mm after correction; inspect before retry.");
                         Check(); light.ThrowIfInvalid();
@@ -2564,6 +2591,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             if (!ValidCurrent || Current.Component?.Id != CurrentComponent?.Id)
                 return InvokeResult<Point2D<double>>.FromError("Select a feeder with its assigned component loaded.");
+            if(SessionCalibrationValid(Machine,Current,_validatedManualGeometry))
+                return InvokeResult<Point2D<double>>.Create(_validatedManualGeometry.Pickup);
             if (SessionOnlyCalibration && SessionCalibrationValid(Machine, Current, _sessionTapeCalibration))
                 return InvokeResult<Point2D<double>>.Create(_sessionTapeCalibration.Pickup);
             return FindPickLocation();

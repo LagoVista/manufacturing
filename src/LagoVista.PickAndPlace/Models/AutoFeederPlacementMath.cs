@@ -93,6 +93,22 @@ namespace LagoVista.PickAndPlace.Models
             return true;
         }
 
+        // A measured sprocket displacement translates the already calibrated
+        // pocket phase. Do not choose a different hole or persist new geometry.
+        public static bool TryTranslatePickup(Point2D<double> savedHole,Point2D<double> measuredHole,
+            Point2D<double> savedPickup,Point2D<double> workArea,out Point2D<double> target)
+        {
+            target=null;
+            if(!BoardRigidTransform.InWorkArea(savedHole,workArea) ||
+                !BoardRigidTransform.InWorkArea(measuredHole,workArea) ||
+                !BoardRigidTransform.InWorkArea(savedPickup,workArea) ||
+                BoardRigidTransform.Distance(savedHole,measuredHole)>=SprocketPitchMm/2) return false;
+            var candidate=savedPickup+(measuredHole-savedHole);
+            if(!BoardRigidTransform.InWorkArea(candidate,workArea)) return false;
+            target=candidate;
+            return true;
+        }
+
         public static bool TryTapeGeometry(ComponentPackage package,out double pitch,out double along,out double across)
         {
             pitch=along=across=0;

@@ -174,6 +174,19 @@ namespace LagoVista.PickAndPlace.GCodeTests
         }
 
         [Test]
+        public void TapeShiftTranslatesCalibratedPickupWithoutChangingPhase()
+        {
+            var area=new Point2D<double>(200,200);
+            var hole=new Point2D<double>(100,20);
+            var pickup=new Point2D<double>(105.5,22);
+            Assert.That(AutoFeederPlacementMath.TryTranslatePickup(hole,new Point2D<double>(100.1,20.75),
+                pickup,area,out var corrected),Is.True);
+            Assert.That(corrected.X,Is.EqualTo(105.6).Within(.00001));
+            Assert.That(corrected.Y,Is.EqualTo(22.75).Within(.00001));
+            Assert.That(AutoFeederPlacementMath.TryTranslatePickup(hole,new Point2D<double>(100,22),pickup,area,out _),Is.False);
+        }
+
+        [Test]
         public void OpticalResidualUsesCalibratedScaleAndInvertedImageY()
         {
             var p = new Point2D<double>(100, 20);

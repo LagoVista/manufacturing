@@ -130,21 +130,27 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 : MachineConfiguration.ToolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == requiredNozzle.Id);
         }
 
+        private double? ResolvePickHeight(MachineToolHead head)
+        {
+            var height=PickHeight??head?.PickHeight;
+            return height.HasValue && height.Value!=0 && BoardRigidTransform.Finite(height.Value)?height:null;
+        }
+
         private InvokeResult<ManualPickup> CaptureManualPickup()
         {
             var pocket = ResolveManualPocket();
             if (!pocket.Successful) return InvokeResult<ManualPickup>.FromError(pocket.ErrorMessage);
-            if (!PickHeight.HasValue || !BoardRigidTransform.Finite(PickHeight.Value))
-                return InvokeResult<ManualPickup>.FromError("Configure the feeder pick height.");
             var head = FindCompatibleHead();
             if (head == null) return InvokeResult<ManualPickup>.FromError("Install the required nozzle.");
+            var height=ResolvePickHeight(head);
+            if(!height.HasValue) return InvokeResult<ManualPickup>.FromError("Configure feeder or selected tool head pick height.");
             var point = pocket.Result + CurrentComponentPackage.PickOffset;
             if (!BoardRigidTransform.InWorkArea(point, MachineConfiguration.WorkAreaSize))
                 return InvokeResult<ManualPickup>.FromError("Pickup is outside the machine work area.");
             return InvokeResult<ManualPickup>.Create(new ManualPickup
             {
                 Machine = Machine, Pocket = new Point2D<double>(pocket.Result.X, pocket.Result.Y),
-                Target = new Point2D<double>(point.X, point.Y), Height = PickHeight.Value,
+                Target = new Point2D<double>(point.X, point.Y), Height = height.Value,
                 Head = head, Component = CurrentComponent, Package = CurrentComponentPackage
             });
         }

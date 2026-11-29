@@ -25,11 +25,17 @@ namespace LagoVista.Manufacturing.Util
         public List<AutoFeeder> AutoFeeders { get; set; }
 
         public InvokeResult<Point3D<double>> GetPickLocation(EntityHeader component)
+            => GetPickLocation(component,null);
+
+        public InvokeResult<Point3D<double>> GetPickLocation(EntityHeader component,MachineToolHead selectedHead)
         {
             var feeder = AutoFeeders.FirstOrDefault(fld=>fld.Component?.Id == component.Id);
             if(feeder != null)
             {
-                return InvokeResult<Point3D<double>>.Create(new Point3D<double>(feeder.PickLocation.X, feeder.PickLocation.Y, feeder.PickHeight));
+                var height=feeder.PickHeight??selectedHead?.PickHeight;
+                if(!height.HasValue || height.Value==0 || double.IsNaN(height.Value) || double.IsInfinity(height.Value))
+                    return InvokeResult<Point3D<double>>.FromError("No feeder pick height; supply the selected tool head with a configured default.");
+                return InvokeResult<Point3D<double>>.Create(new Point3D<double>(feeder.PickLocation.X, feeder.PickLocation.Y, height.Value));
             }
 
             foreach (var fdr in StripFeeders)

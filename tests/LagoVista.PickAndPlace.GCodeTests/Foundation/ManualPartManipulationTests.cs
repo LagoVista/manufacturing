@@ -135,6 +135,29 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public async Task MissingFeederHeightUsesSelectedHeadAndFreezesReturnHeight()
+        {
+            _feeder.Height=null;
+            _machine.Object.Settings.ToolHeads[0].PickHeight=4.75;
+            Assert.That((await _feeder.ManualPickAsync()).Successful,Is.True);
+            _machine.Object.Settings.ToolHeads[0].PickHeight=5.5;
+            Assert.That((await _feeder.ManualReturnAsync()).Successful,Is.True);
+            _machine.Verify(m=>m.SetToolHeadHeight(4.75),Times.Exactly(2));
+            _machine.Verify(m=>m.SetToolHeadHeight(5.5),Times.Never);
+        }
+
+        [Test]
+        public void AutoFeederZeroHeightIsUncalibrated()
+        {
+            var feeder=new AutoFeeder();
+            Assert.That(feeder.PickHeight,Is.Null);
+            feeder.PickHeight=4.5;
+            Assert.That(feeder.PickHeight,Is.EqualTo(4.5));
+            feeder.PickHeight=0;
+            Assert.That(feeder.PickHeight,Is.Null);
+        }
+
+        [Test]
         public async Task MissingHeightOrGeometryDoesNotCommandMotion()
         {
             _feeder.Height = null;

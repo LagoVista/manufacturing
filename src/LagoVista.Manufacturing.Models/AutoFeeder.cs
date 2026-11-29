@@ -75,12 +75,12 @@ namespace LagoVista.Manufacturing.Models
             set => Set(ref _pickLocation, value);
         }
 
-        private double _pickHeight;
+        private double? _pickHeight;
         [FormField(LabelResource: ManufacturingResources.Names.Feeder_PickHeight, FieldType: FieldTypes.Decimal, ResourceType: typeof(ManufacturingResources))]
-        public double PickHeight 
+        public double? PickHeight 
         {
             get => _pickHeight;
-            set => Set(ref _pickHeight, value);
+            set => Set(ref _pickHeight, value == 0 ? (double?)null : value);
         }
 
         private int _partCount;
