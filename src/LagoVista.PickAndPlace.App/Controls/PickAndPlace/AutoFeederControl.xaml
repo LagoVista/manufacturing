@@ -264,6 +264,38 @@
               </Grid>
               <ScrollViewer Grid.Column="2" Width="340" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
+                  <Border Background="#263342" BorderBrush="#4A6077" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                    <StackPanel>
+                      <TextBlock Text="MANUAL PICK TEST" FontSize="13" Foreground="#A7D6FF" FontWeight="Bold"/>
+                      <TextBlock Text="{Binding Current.Name, TargetNullValue='Select a feeder', FallbackValue='Select a feeder'}" FontSize="17" FontWeight="SemiBold" Margin="0,3,0,5"/>
+                      <TextBlock Text="{Binding CurrentComponent.Name, StringFormat='Component: {0}', TargetNullValue='Component: not assigned'}" FontSize="12" Foreground="#D6E4F2"/>
+                      <TextBlock Text="{Binding CurrentComponentPackage.Name, StringFormat='Package: {0}', TargetNullValue='Package: not assigned'}" FontSize="12" Foreground="#D6E4F2" Margin="0,0,0,6"/>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <TextBlock Text="{Binding ManualHead, StringFormat='Head: {0}'}" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="1" Text="{Binding ManualNozzle, StringFormat='Nozzle: {0}'}" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="1" Text="{Binding ManualPickHeight, StringFormat='Pick height: {0}'}" Foreground="#A9D9FF"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ManualVacuum, StringFormat='Vacuum: {0}'}" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding ManualSourceDescription}" FontSize="11" Foreground="#C9D8E7" Margin="0,3,0,0"/>
+                      </Grid>
+                      <UniformGrid Columns="2" Margin="0,8,0,0">
+                        <Button Content="1. Go to pickup" Command="{Binding ManualGoCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,4,4"/>
+                        <Button Content="2. Pick part" Command="{Binding ManualPickCommand}" Style="{StaticResource WorkbenchButton}" Margin="4,0,0,4"/>
+                        <Button Content="3. Check vacuum" Command="{Binding ManualCheckPresentCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,4,4"/>
+                        <Button Content="4. Bottom camera" Command="{Binding ManualInspectCommand}" Style="{StaticResource WorkbenchButton}" Margin="4,0,0,4"/>
+                      </UniformGrid>
+                      <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBox Text="{Binding ManualAngle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="65" VerticalContentAlignment="Center" Margin="0,0,6,4" ToolTip="Absolute nozzle angle in degrees"/>
+                        <Button Content="5. Rotate (deg)" Command="{Binding ManualRotateCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                      </StackPanel>
+                      <Button Content="6. Return to original pocket" Command="{Binding ManualReturnCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                      <Button Content="7. Confirm release (vacuum)" Command="{Binding ManualConfirmReleaseCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                      <Button Content="Visually confirm release / recovery" Command="{Binding ManualVisualReleaseCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4" Background="#45576B" ToolTip="Use only after visually confirming the nozzle is empty and both vacuum pumps are off. No motion."/>
+                      <TextBlock Text="{Binding ManualStatus}" Foreground="#A7D6FF" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                      <TextBlock Text="Supervised only. No job execution, feeder advance, or inventory consumption." Foreground="#C9D8E7" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                    </StackPanel>
+                  </Border>
                   <TextBlock Text="GEOMETRY DIAGNOSTICS" FontSize="12" Foreground="#A7D6FF" FontWeight="Bold"/>
                   <Button Content="Refresh Geometry" Command="{Binding RefreshGeometryCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,5,0,4"/>
                   <TextBlock Text="{Binding GeometryRailSummary}" Foreground="White" FontSize="15" TextWrapping="Wrap" Margin="0,5,0,10"/>
