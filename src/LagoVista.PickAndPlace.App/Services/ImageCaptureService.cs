@@ -361,6 +361,8 @@ namespace LagoVista.PickAndPlace.App.Services
 
         private static bool IsFeederTapeProfile(string key) =>
             key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+            key == VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray ||
+            key == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray ||
             key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
             key == VisionProfile.VisionProfile_TapeHoleClearTape ||
             key == VisionProfile.VisionProfile_PartInWhiteTape;

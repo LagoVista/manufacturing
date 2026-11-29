@@ -422,6 +422,14 @@ namespace LagoVista.Manufacturing.Models
         public string Machine { get; set; }
     }
 
+    public enum StripFeederTrayColors
+    {
+        [EnumLabel("white", ManufacturingResources.Names.StripFeederRow_TrayColor_White, typeof(ManufacturingResources))]
+        White,
+        [EnumLabel("black", ManufacturingResources.Names.StripFeederRow_TrayColor_Black, typeof(ManufacturingResources))]
+        Black,
+    }
+
     public enum StripFeederRowStatuses
     {
         [EnumLabel(StripFeederRow.StripFeederRowStatus_None, ManufacturingResources.Names.StripFeederRowStatus_None, typeof(ManufacturingResources))]
@@ -490,6 +498,19 @@ namespace LagoVista.Manufacturing.Models
             set => Set(ref _rowIndex, value);
         }
 
+        private EntityHeader<StripFeederTrayColors> _trayColor =
+            EntityHeader<StripFeederTrayColors>.Create(StripFeederTrayColors.White);
+
+        [FormField(LabelResource: ManufacturingResources.Names.StripFeederRow_TrayColor,
+            WaterMark: ManufacturingResources.Names.StripFeederRow_TrayColor_Select,
+            EnumType: typeof(StripFeederTrayColors), FieldType: FieldTypes.Picker,
+            IsRequired: true, ResourceType: typeof(ManufacturingResources))]
+        public EntityHeader<StripFeederTrayColors> TrayColor
+        {
+            get => _trayColor;
+            set => Set(ref _trayColor, value);
+        }
+
         private Point2D<double> _firstTapeHoleOffset = new Point2D<double>(5, 5);
 
         [FormField(LabelResource: ManufacturingResources.Names.StripFeederRow_FirstTapeHoleOffset, HelpResource:ManufacturingResources.Names.StripFeederRow_FirstTapeHoleOffset_Help, FieldType: FieldTypes.Point2D, IsRequired: true, ResourceType: typeof(ManufacturingResources))]
@@ -544,6 +565,7 @@ namespace LagoVista.Manufacturing.Models
                 nameof(Component),
                 nameof(Status),
                 nameof(RowIndex),
+                nameof(TrayColor),
                 nameof(CurrentPartIndex),
                 nameof(PartCapacity),
                 nameof(FirstTapeHoleOffset),

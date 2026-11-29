@@ -665,7 +665,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
-        protected void SetTapeHoleProfile()
+        protected virtual void SetTapeHoleProfile()
         {
             if (CurrentComponent == null)
             {

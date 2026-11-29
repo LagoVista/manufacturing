@@ -1029,6 +1029,8 @@ namespace LagoVista.PickAndPlace.App.Services
                     var tapeHole = p.Key == VisionProfile.VisionProfile_TapeHole ||
                         p.Key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
                         p.Key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+                        p.Key == VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray ||
+                        p.Key == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray ||
                         p.Key == VisionProfile.VisionProfile_TapeHoleClearTape;
                     var statusText = tapeHole
                         ? $"{(status.StartsWith("STABLE ") ? "STABLE" : status.StartsWith("ACQUIRING") ? "ACQUIRING" : status.StartsWith("NO UNIQUE") ? "NO LOCK" : status)} / C {separation:F0}"

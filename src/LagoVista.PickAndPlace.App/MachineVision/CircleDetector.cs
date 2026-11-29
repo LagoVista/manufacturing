@@ -80,6 +80,8 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             var tapeHole = profile.Key == VisionProfile.VisionProfile_TapeHole ||
                 profile.Key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
                 profile.Key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+                profile.Key == VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray ||
+                profile.Key == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray ||
                 profile.Key == VisionProfile.VisionProfile_TapeHoleClearTape;
             var uniqueFiducial = boardFiducial || feederFiducial || feederLandmark || autoAdditional;
             if (feederLandmark != _feederLandmark)

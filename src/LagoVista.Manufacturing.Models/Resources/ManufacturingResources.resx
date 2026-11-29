@@ -782,6 +782,18 @@
   <data name="StripFeederRow_RowIndex" xml:space="preserve">
     <value>Row Index</value>
   </data>
+  <data name="StripFeederRow_TrayColor" xml:space="preserve">
+    <value>Tray Color</value>
+  </data>
+  <data name="StripFeederRow_TrayColor_Select" xml:space="preserve">
+    <value>-select tray color-</value>
+  </data>
+  <data name="StripFeederRow_TrayColor_White" xml:space="preserve">
+    <value>White</value>
+  </data>
+  <data name="StripFeederRow_TrayColor_Black" xml:space="preserve">
+    <value>Black</value>
+  </data>
   <data name="StripFeederRow_CurrentPartIndex" xml:space="preserve">
     <value>Current Part Index</value>
   </data>
@@ -1261,6 +1273,12 @@
   </data>
   <data name="VisionProfile_TapeHoleBlackTape" xml:space="preserve">
     <value>Tape Hole (Black Tape)</value>
+  </data>
+  <data name="VisionProfile_TapeHoleBlackTapeWhiteTray" xml:space="preserve">
+    <value>Tape Hole (Black Tape / White Tray)</value>
+  </data>
+  <data name="VisionProfile_TapeHoleBlackTapeBlackTray" xml:space="preserve">
+    <value>Tape Hole (Black Tape / Black Tray)</value>
   </data>
   <data name="VisionProfile_TapeHoleClearTape" xml:space="preserve">
     <value>Tape Hole (Clear Tape)</value>

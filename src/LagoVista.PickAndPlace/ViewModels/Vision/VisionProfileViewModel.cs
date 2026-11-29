@@ -340,11 +340,16 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
                     if (profile == null)
                     {
                         var defaultProfile = Camera.VisionProfiles.FirstOrDefault(vp => vp.Key == VisionProfile.VisionProfile_Defauilt);
-                        // Match Machine.SetVisionProfile: first barcode selection
-                        // inherits existing feeder-origin tuning, then edits independently.
+                        // Tray-specific black-tape profiles inherit existing black-tape
+                        // tuning when present, then remain independently editable.
+                        var blackTapeTrayProfile =
+                            value == VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray ||
+                            value == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray;
                         var sourceProfile = value == VisionProfile.VisionProfile_FeederBarcode
                             ? Camera.VisionProfiles.FirstOrDefault(vp => vp.Key == VisionProfile.VisionProfile_FeederOrigin) ?? defaultProfile
-                            : defaultProfile;
+                            : blackTapeTrayProfile
+                                ? Camera.VisionProfiles.FirstOrDefault(vp => vp.Key == VisionProfile.VisionProfile_TapeHoleBlackTape) ?? defaultProfile
+                                : defaultProfile;
                         var newProfile = JsonConvert.DeserializeObject<VisionProfile>(JsonConvert.SerializeObject(sourceProfile));
                         var ehProfile = VisionProfiles.FirstOrDefault(pf => pf.Key == value);
                         newProfile.Key = ehProfile.Key;

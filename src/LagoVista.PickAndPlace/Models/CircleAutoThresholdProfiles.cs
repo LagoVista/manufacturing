@@ -12,6 +12,8 @@ namespace LagoVista.PickAndPlace.Models
             key == VisionProfile.VisionProfile_TapeHole ||
             key == VisionProfile.VisionProfile_TapeHoleWhiteTape ||
             key == VisionProfile.VisionProfile_TapeHoleBlackTape ||
+            key == VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray ||
+            key == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray ||
             key == VisionProfile.VisionProfile_TapeHoleClearTape;
 
         public static bool IsSupported(string key) =>

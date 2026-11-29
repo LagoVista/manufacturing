@@ -1141,6 +1141,14 @@ namespace LagoVista.Manufacturing.Models.Resources
         public static string StripFeederRow_LastTapeHoleOffset_Help { get { return GetResourceString("StripFeederRow_LastTapeHoleOffset_Help"); } }
 //Resources:ManufacturingResources:StripFeederRow_RowIndex
         public static string StripFeederRow_RowIndex { get { return GetResourceString("StripFeederRow_RowIndex"); } }
+//Resources:ManufacturingResources:StripFeederRow_TrayColor
+        public static string StripFeederRow_TrayColor { get { return GetResourceString("StripFeederRow_TrayColor"); } }
+//Resources:ManufacturingResources:StripFeederRow_TrayColor_Select
+        public static string StripFeederRow_TrayColor_Select { get { return GetResourceString("StripFeederRow_TrayColor_Select"); } }
+//Resources:ManufacturingResources:StripFeederRow_TrayColor_White
+        public static string StripFeederRow_TrayColor_White { get { return GetResourceString("StripFeederRow_TrayColor_White"); } }
+//Resources:ManufacturingResources:StripFeederRow_TrayColor_Black
+        public static string StripFeederRow_TrayColor_Black { get { return GetResourceString("StripFeederRow_TrayColor_Black"); } }
 //Resources:ManufacturingResources:StripFeederRow_Title
         public static string StripFeederRow_Title { get { return GetResourceString("StripFeederRow_Title"); } }
 //Resources:ManufacturingResources:StripFeederRowStatus_Empty
@@ -1337,6 +1345,10 @@ namespace LagoVista.Manufacturing.Models.Resources
         public static string VisionProfile_TapeHole { get { return GetResourceString("VisionProfile_TapeHole"); } }
 //Resources:ManufacturingResources:VisionProfile_TapeHoleBlackTape
         public static string VisionProfile_TapeHoleBlackTape { get { return GetResourceString("VisionProfile_TapeHoleBlackTape"); } }
+//Resources:ManufacturingResources:VisionProfile_TapeHoleBlackTapeWhiteTray
+        public static string VisionProfile_TapeHoleBlackTapeWhiteTray { get { return GetResourceString("VisionProfile_TapeHoleBlackTapeWhiteTray"); } }
+//Resources:ManufacturingResources:VisionProfile_TapeHoleBlackTapeBlackTray
+        public static string VisionProfile_TapeHoleBlackTapeBlackTray { get { return GetResourceString("VisionProfile_TapeHoleBlackTapeBlackTray"); } }
 //Resources:ManufacturingResources:VisionProfile_TapeHoleClearTape
         public static string VisionProfile_TapeHoleClearTape { get { return GetResourceString("VisionProfile_TapeHoleClearTape"); } }
 //Resources:ManufacturingResources:VisionProfile_TapeHoleWhiteTape
@@ -1897,6 +1909,10 @@ namespace LagoVista.Manufacturing.Models.Resources
             public const string StripFeederRow_LastTapeHoleOffset = "StripFeederRow_LastTapeHoleOffset";
             public const string StripFeederRow_LastTapeHoleOffset_Help = "StripFeederRow_LastTapeHoleOffset_Help";
             public const string StripFeederRow_RowIndex = "StripFeederRow_RowIndex";
+            public const string StripFeederRow_TrayColor = "StripFeederRow_TrayColor";
+            public const string StripFeederRow_TrayColor_Select = "StripFeederRow_TrayColor_Select";
+            public const string StripFeederRow_TrayColor_White = "StripFeederRow_TrayColor_White";
+            public const string StripFeederRow_TrayColor_Black = "StripFeederRow_TrayColor_Black";
             public const string StripFeederRow_Title = "StripFeederRow_Title";
             public const string StripFeederRowStatus_Empty = "StripFeederRowStatus_Empty";
             public const string StripFeederRowStatus_None = "StripFeederRowStatus_None";
@@ -1995,6 +2011,8 @@ namespace LagoVista.Manufacturing.Models.Resources
             public const string VisionProfile_StagingPlateHole = "VisionProfile_StagingPlateHole";
             public const string VisionProfile_TapeHole = "VisionProfile_TapeHole";
             public const string VisionProfile_TapeHoleBlackTape = "VisionProfile_TapeHoleBlackTape";
+            public const string VisionProfile_TapeHoleBlackTapeWhiteTray = "VisionProfile_TapeHoleBlackTapeWhiteTray";
+            public const string VisionProfile_TapeHoleBlackTapeBlackTray = "VisionProfile_TapeHoleBlackTapeBlackTray";
             public const string VisionProfile_TapeHoleClearTape = "VisionProfile_TapeHoleClearTape";
             public const string VisionProfile_TapeHoleWhiteTape = "VisionProfile_TapeHoleWhiteTape";
         }

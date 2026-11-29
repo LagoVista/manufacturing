@@ -10,6 +10,8 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         [TestCase("tapehole")]
         [TestCase("tapeholewhite")]
         [TestCase("tapeholeblack")]
+        [TestCase("tapeholeblackwhitetray")]
+        [TestCase("tapeholeblackblacktray")]
         [TestCase("tapeholeclear")]
         public void AdditionalProfileIsExplicitlySupported(string key)
         {

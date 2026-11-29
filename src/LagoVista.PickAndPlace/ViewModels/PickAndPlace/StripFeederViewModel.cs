@@ -1013,6 +1013,32 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
 
      
+        protected override void SetTapeHoleProfile()
+        {
+            // AutoFeeder retains its existing tape-only profile selection.
+            // Strip feeders additionally account for the tray behind black tape.
+            TapeColors? tapeColor = null;
+            if (!EntityHeader.IsNullOrEmpty(CurrentComponent?.TapeColor))
+                tapeColor = CurrentComponent.TapeColor.Value;
+            else if (!EntityHeader.IsNullOrEmpty(CurrentComponentPackage?.TapeColor))
+                tapeColor = CurrentComponentPackage.TapeColor.Value;
+
+            if (tapeColor != TapeColors.Black)
+            {
+                base.SetTapeHoleProfile();
+                return;
+            }
+
+            var trayColor = EntityHeader.IsNullOrEmpty(CurrentRow?.TrayColor)
+                ? StripFeederTrayColors.White
+                : CurrentRow.TrayColor.Value;
+            var profileKey = trayColor == StripFeederTrayColors.Black
+                ? VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray
+                : VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray;
+
+            Machine.SetVisionProfile(CameraTypes.Position, profileKey);
+        }
+
         public InvokeResult<Point2D<double>> FindLocation(StripFeederLocationTypes moveType)
             => FindLocation(moveType, false);
 

@@ -10,6 +10,14 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
 {
     public class StripFeederTests
     {
+        [Test]
+        public void RowTrayColorDefaultsToWhiteAndIsIncludedInFormFields()
+        {
+            var row = new StripFeederRow();
+            Assert.That(row.TrayColor.Value, Is.EqualTo(StripFeederTrayColors.White));
+            Assert.That(row.GetFormFields(), Does.Contain(nameof(StripFeederRow.TrayColor)));
+        }
+
         MachineStagingPlate _plate;
 
         [SetUp]

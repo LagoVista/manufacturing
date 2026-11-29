@@ -276,11 +276,16 @@ namespace LagoVista.PickAndPlace
                         // Barcode and calibration disc start from the closest
                         // existing camera tuning, then become separate editable
                         // profiles. Neither changes its source profile.
+                        var blackTapeTrayProfile =
+                            profileName == VisionProfile.VisionProfile_TapeHoleBlackTapeWhiteTray ||
+                            profileName == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray;
                         var sourceProfile = profileName == VisionProfile.VisionProfile_FeederBarcode
                             ? camera.VisionProfiles.FirstOrDefault(vp => vp.Key == VisionProfile.VisionProfile_FeederOrigin) ?? defaultProfile
                             : profileName == VisionProfile.VisionProfile_CalibrationDisc
                                 ? camera.VisionProfiles.FirstOrDefault(vp => vp.Key == VisionProfile.VisionProfile_PartInspection) ?? defaultProfile
-                                : defaultProfile;
+                                : blackTapeTrayProfile
+                                    ? camera.VisionProfiles.FirstOrDefault(vp => vp.Key == VisionProfile.VisionProfile_TapeHoleBlackTape) ?? defaultProfile
+                                    : defaultProfile;
                         var newProfile = JsonConvert.DeserializeObject<VisionProfile>(JsonConvert.SerializeObject(sourceProfile));
                         newProfile.Key = ehProfile.Key;
                         newProfile.Id = ehProfile.Id;

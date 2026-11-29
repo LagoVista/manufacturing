@@ -47,6 +47,8 @@ namespace LagoVista.PickAndPlace.Models
                     EntityHeader.Create(VisionProfile_StagingPlateHole,VisionProfile_StagingPlateHole, ManufacturingResources.VisionProfile_StagingPlateHole),
                     EntityHeader.Create(VisionProfile_TapeHole,VisionProfile_TapeHole, ManufacturingResources.VisionProfile_TapeHole),
                     EntityHeader.Create(VisionProfile_TapeHoleBlackTape,VisionProfile_TapeHoleBlackTape, ManufacturingResources.VisionProfile_TapeHoleBlackTape),
+                    EntityHeader.Create(VisionProfile_TapeHoleBlackTapeWhiteTray, VisionProfile_TapeHoleBlackTapeWhiteTray, ManufacturingResources.VisionProfile_TapeHoleBlackTapeWhiteTray),
+                    EntityHeader.Create(VisionProfile_TapeHoleBlackTapeBlackTray, VisionProfile_TapeHoleBlackTapeBlackTray, ManufacturingResources.VisionProfile_TapeHoleBlackTapeBlackTray),
                     EntityHeader.Create(VisionProfile_TapeHoleClearTape, VisionProfile_TapeHoleClearTape, ManufacturingResources.VisionProfile_TapeHoleClearTape),
                     EntityHeader.Create(VisionProfile_TapeHoleWhiteTape, VisionProfile_TapeHoleWhiteTape, ManufacturingResources.VisionProfile_TapeHoleWhiteTape),
                     EntityHeader.Create(VisionProfile_TapeHoleWhiteTape, VisionProfile_FeederOrigin, ManufacturingResources.VisionProfile_FeederOrigin),
@@ -70,6 +72,8 @@ namespace LagoVista.PickAndPlace.Models
         public const string VisionProfile_TapeHole = "tapehole";
         public const string VisionProfile_TapeHoleWhiteTape= "tapeholewhite";
         public const string VisionProfile_TapeHoleBlackTape = "tapeholeblack";
+        public const string VisionProfile_TapeHoleBlackTapeWhiteTray = "tapeholeblackwhitetray";
+        public const string VisionProfile_TapeHoleBlackTapeBlackTray = "tapeholeblackblacktray";
         public const string VisionProfile_TapeHoleClearTape = "tapeholeclear";
         public const string VisionProfile_SquarePart = "squarepart";
         public const string VisionProfile_Nozzle = "nozzle";
