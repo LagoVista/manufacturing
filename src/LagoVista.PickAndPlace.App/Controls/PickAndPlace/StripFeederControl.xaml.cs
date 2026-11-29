@@ -50,7 +50,8 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
 
         private void TuneRectangle_Click(object sender, RoutedEventArgs e)
         {
-            if (ViewModel?.FeederFlowRunning != false || ViewModel.Machine?.IsLocating == true) return;
+            if (ViewModel?.FeederFlowRunning != false || ViewModel?.ManualBusy == true ||
+                ViewModel?.Machine?.IsLocating == true || ViewModel?.Machine?.Busy == true) return;
             if (ViewModel.Machine?.PositionImageCaptureService is LagoVista.PickAndPlace.App.Services.ImageCaptureService capture)
                 new RectangleTuningWindow(capture) { Owner = Window.GetWindow(this) }.ShowDialog();
         }
