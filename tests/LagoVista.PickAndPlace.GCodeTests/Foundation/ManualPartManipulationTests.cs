@@ -87,7 +87,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             {
                 CurrentComponent = new Component
                 {
-                    Id = Guid.NewGuid().ToString("N"), Name = "Test component",
+                    Id = Guid.NewGuid().ToString("N").ToUpperInvariant(), Name = "Test component",
                     ComponentPackage = new EntityHeader<ComponentPackage> { Value = package }
                 }
             };
