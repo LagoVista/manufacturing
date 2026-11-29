@@ -16,8 +16,8 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             {
                 Rows = new List<StripFeederRow>
                 {
-                    new StripFeederRow { RowIndex = 3, Component = EntityHeader<Component>.Create("c3", "c3", "Part 3") },
-                    new StripFeederRow { RowIndex = 1, Component = EntityHeader<Component>.Create("c1", "c1", "Part 1") },
+                    new StripFeederRow { RowIndex = 3, CurrentPartIndex = 3, PartCapacity = 30, Component = EntityHeader<Component>.Create("c3", "c3", "Part 3") },
+                    new StripFeederRow { RowIndex = 1, CurrentPartIndex = 1, PartCapacity = 30, Component = EntityHeader<Component>.Create("c1", "c1", "Part 1") },
                     new StripFeederRow { RowIndex = 2 }
                 }
             };
@@ -26,6 +26,10 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(plan.Take(3).Select(x => x.StepKey), Is.EqualTo(new[]{
                 "approach-origin","center-fiducial","barcode"}));
             Assert.That(plan.Skip(3).Select(x => x.RowIndex).Distinct(), Is.EqualTo(new int?[] {1,3}));
+            var firstPocketPrevious = plan.Single(x => x.StepKey == "previous-pocket-not-applicable");
+            Assert.That(firstPocketPrevious.RowIndex, Is.EqualTo(1));
+            Assert.That(firstPocketPrevious.Status, Is.EqualTo("Not applicable"));
+            Assert.That(plan.Count(x => x.StepKey == "verify-previous-empty"), Is.EqualTo(1));
             Assert.That(plan.Select(x=>x.Number), Is.EqualTo(Enumerable.Range(1,11)));
         }
 

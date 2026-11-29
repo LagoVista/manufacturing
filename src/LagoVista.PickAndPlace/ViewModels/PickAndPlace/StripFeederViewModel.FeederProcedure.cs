@@ -329,10 +329,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     FailFlow("No installed component tapes were found on this feeder.");
                     return;
                 }
-                if (installedRows.Any(row => row.CurrentPartIndex <= 1 ||
-                    (row.PartCapacity > 0 && row.PartCapacity < row.CurrentPartIndex)))
+                if (installedRows.Any(row => row.CurrentPartIndex < 1 ||
+                    row.PartCapacity < 1 || row.CurrentPartIndex > row.PartCapacity))
                 {
-                    FailFlow("Every installed tape needs a valid current index above 1 and within its capacity to verify its preceding empty pocket.");
+                    FailFlow("Every installed tape needs a current index between 1 and its configured capacity. The previous-pocket check is skipped automatically at index 1.");
                     return;
                 }
 

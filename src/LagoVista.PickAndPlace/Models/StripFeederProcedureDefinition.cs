@@ -18,7 +18,8 @@ namespace LagoVista.PickAndPlace.Models
 
     public static class StripFeederProcedureDefinition
     {
-        public static MachineOperationDefinition CreateForScope(StripFeederCalibrationScope scope)
+        public static MachineOperationDefinition CreateForScope(
+            StripFeederCalibrationScope scope, bool includePreviousPocket = true)
         {
             var definition = Create();
             if (scope == StripFeederCalibrationScope.Full)
@@ -28,7 +29,7 @@ namespace LagoVista.PickAndPlace.Models
             // rules. They share the existing runner and evidence projection,
             // but start at the appropriate step without replaying feeder
             // origin movements for every tape row.
-            definition.Version = 3;
+            definition.Version = 4;
             if (scope == StripFeederCalibrationScope.FeederOrigin)
             {
                 definition.Key = "strip-feeder-origin";
@@ -39,7 +40,9 @@ namespace LagoVista.PickAndPlace.Models
             {
                 definition.Key = "strip-feeder-installed-tape";
                 definition.Title = "Verify installed tape";
-                definition.Steps = definition.Steps.Skip(3).ToList();
+                definition.Steps = definition.Steps.Skip(3)
+                    .Where(step => includePreviousPocket || step.Key != "verify-previous-empty")
+                    .ToList();
             }
             return definition;
         }

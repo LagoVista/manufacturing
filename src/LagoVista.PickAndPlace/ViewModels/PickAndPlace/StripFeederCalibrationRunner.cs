@@ -185,7 +185,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _mountY = feeder.MountingHoleOffset.Y;
 
             _session = new MachineOperationSession(
-                StripFeederProcedureDefinition.CreateForScope(scope),
+                StripFeederProcedureDefinition.CreateForScope(
+                    scope, scope != StripFeederCalibrationScope.InstalledTape || row.CurrentPartIndex > 1),
                 new MachineOperationTarget
                 {
                     MachineId = machine.Settings?.Id.ToString(),
@@ -1121,8 +1122,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     _pocketTarget = null;
                     MeasurementText = proof;
                     StatusText = previous
-                        ? "All seven calibration steps passed. Verified preceding pocket EMPTY by vision."
-                        : "Verified current component PRESENT by vision. Next: preceding pocket EMPTY check.";
+                        ? "Installed tape checks passed. Verified preceding pocket EMPTY by vision."
+                        : _row.CurrentPartIndex == 1
+                            ? "Verified current component PRESENT by vision. Previous-pocket check is not applicable at pocket 1."
+                            : "Verified current component PRESENT by vision. Next: preceding pocket EMPTY check.";
                     Signal();
                     return Result(true);
                 }

@@ -12,13 +12,24 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         {
             var origin = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.FeederOrigin);
             var tape = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.InstalledTape);
-            Assert.That(origin.Version, Is.EqualTo(3));
-            Assert.That(tape.Version, Is.EqualTo(3));
+            Assert.That(origin.Version, Is.EqualTo(4));
+            Assert.That(tape.Version, Is.EqualTo(4));
             Assert.That(origin.Steps.Select(x => x.Key).ToArray(),
                 Is.EqualTo(new[] { "approach-origin", "center-fiducial", "save-origin" }));
             Assert.That(tape.Steps.Select(x => x.Key).ToArray(),
                 Is.EqualTo(new[] { "first-tape-hole", "last-tape-hole", "verify-current-part", "verify-previous-empty" }));
             Assert.That(tape.Steps.Last().RequiredVerification, Is.EqualTo(MachineOperationVerificationKind.VisionVerified));
+        }
+
+        [Test]
+        public void FirstPocketTapePhaseOmitsOnlyThePrecedingPocketCheck()
+        {
+            var tape = StripFeederProcedureDefinition.CreateForScope(
+                StripFeederCalibrationScope.InstalledTape, includePreviousPocket: false);
+            Assert.That(tape.Steps.Select(x => x.Key).ToArray(),
+                Is.EqualTo(new[] { "first-tape-hole", "last-tape-hole", "verify-current-part" }));
+            Assert.That(tape.Steps.Last().RequiredVerification,
+                Is.EqualTo(MachineOperationVerificationKind.VisionVerified));
         }
 
         [Test]

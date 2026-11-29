@@ -77,11 +77,13 @@ The feeder-wide procedure runs:
    the newly measured origin offset is only provisional, not saved. After
    a match, return to the measured corner and reacquire vision proof before
    saving the shared feeder origin.
-4. For each installed component row in RowIndex order, run the existing typed
-   four-step tape operation: first/top tape hole, last/bottom tape hole,
-   current component PRESENT, previous pocket EMPTY. Rows without configured
-   components or explicitly marked Empty are excluded. A current part index
-   above one is necessary to verify the previous pocket.
+4. For each installed component row in RowIndex order, run the tape operation:
+   first/top tape hole, last/bottom tape hole, and current component PRESENT.
+   Verify the previous pocket EMPTY only when the current part index is above
+   one. At index 1, record that check as not applicable because pocket zero
+   does not exist. Rows without configured components or explicitly marked
+   Empty are excluded. Every installed row must still have a current index
+   between 1 and its configured capacity.
 
 The existing `StripFeederCalibrationRunner` now has separate `FeederOrigin`
 and `InstalledTape` scopes, with versioned phase-specific operation evidence
@@ -138,8 +140,9 @@ For step 6/7, movement is not a verification. Initially the operator may
 confirm each camera image; represent this honestly as `OperatorConfirmed`
 rather than `VisionVerified`. Add automated pocket-presence classification
 only after collecting real filled/empty examples for this camera height and
-part/tape configuration. Require index > 1 for the preceding-pocket check.
-Do not decrement `CurrentRow.CurrentPartIndex` as a side effect of calibration.
+part/tape configuration. Require index > 1 for the preceding-pocket check;
+at index 1, skip that check as not applicable. Do not decrement
+`CurrentRow.CurrentPartIndex` as a side effect of calibration.
 
 ## Small reusable operation pattern
 

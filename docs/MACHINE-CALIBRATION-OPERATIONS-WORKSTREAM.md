@@ -41,11 +41,13 @@ The feeder-wide procedure runs:
    the newly measured origin offset is only provisional, not saved. After
    a match, return to the measured corner and reacquire vision proof before
    saving the shared feeder origin.
-4. For each installed component row in RowIndex order, run the existing typed
-   four-step tape operation: first/top tape hole, last/bottom tape hole,
-   current component PRESENT, previous pocket EMPTY. Rows without configured
-   components or explicitly marked Empty are excluded. A current part index
-   above one is necessary to verify the previous pocket.
+4. For each installed component row in RowIndex order, run the tape operation:
+   first/top tape hole, last/bottom tape hole, and current component PRESENT.
+   Verify the previous pocket EMPTY only when the current part index is above
+   one. At index 1, record that check as not applicable because pocket zero
+   does not exist. Rows without configured components or explicitly marked
+   Empty are excluded. Every installed row must still have a current index
+   between 1 and its configured capacity.
 
 The existing `StripFeederCalibrationRunner` now has separate `FeederOrigin`
 and `InstalledTape` scopes, with versioned phase-specific operation evidence

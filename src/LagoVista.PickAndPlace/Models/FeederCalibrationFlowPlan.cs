@@ -42,7 +42,22 @@ namespace LagoVista.PickAndPlace.Models
                 Add(prefix + " · Top tape hole", "first-tape-hole", row.RowIndex);
                 Add(prefix + " · Bottom tape hole", "last-tape-hole", row.RowIndex);
                 Add(prefix + " · Current component present", "verify-current-part", row.RowIndex);
-                Add(prefix + " · Previous pocket empty", "verify-previous-empty", row.RowIndex);
+                if (row.CurrentPartIndex > 1)
+                {
+                    Add(prefix + " · Previous pocket empty", "verify-previous-empty", row.RowIndex);
+                }
+                else if (row.CurrentPartIndex == 1)
+                {
+                    items.Add(new FeederCalibrationFlowStep
+                    {
+                        Number = items.Count + 1,
+                        Title = prefix + " · Previous pocket empty (not applicable — first pocket)",
+                        StepKey = "previous-pocket-not-applicable",
+                        RowIndex = row.RowIndex,
+                        Status = "Not applicable",
+                        Detail = "The current part is in pocket 1; there is no preceding pocket."
+                    });
+                }
             }
 
             return items;
