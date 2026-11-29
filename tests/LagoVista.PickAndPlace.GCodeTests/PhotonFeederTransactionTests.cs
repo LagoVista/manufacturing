@@ -295,7 +295,7 @@ namespace LagoVista.PickAndPlace.GCodeTests
             machineBusy = true;
             Emit(firstRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[0]);
             await WaitUntilAsync(() => _vm.Status != null && _vm.Status.Contains("slot 2 of 2"),
-                "Discovery did not yield while the machine was busy.");
+                $"Discovery did not yield while the machine was busy. Status='{_vm.Status}', sent={_sent.Count}, busy={_machine.Object.Busy}, handlers={(_handlers == null ? 0 : 1)}.");
             Assert.That(_sent.Count, Is.EqualTo(1), "The next slot must wait for the machine to become idle.");
 
             machineBusy = false;
