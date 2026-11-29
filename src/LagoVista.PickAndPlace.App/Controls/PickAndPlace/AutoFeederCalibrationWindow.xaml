@@ -37,7 +37,9 @@
       </ComboBox>
       <TextBlock Text="{Binding Current.Component.Text}" TextWrapping="Wrap" FontWeight="SemiBold"/>
       <TextBlock Text="{Binding ConfiguredFeederStatus}" Foreground="#A9D9FF" TextWrapping="Wrap" Margin="0,3,0,5"/>
-      <Button Content="Discover Feeders" Command="{Binding PhotonFeederViewModel.DiscoverFeedersCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,8"/>
+      <Button Content="Discover Feeders" Command="{Binding PhotonFeederViewModel.DiscoverFeedersCommand}" Margin="0,0,0,8">
+        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource WorkbenchButton}"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger><DataTrigger Binding="{Binding PhotonFeederViewModel.IsBusBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></Button.Style>
+      </Button>
       <CheckBox Content="Session only (no cloud saves)" IsChecked="{Binding SessionOnlyCalibration, Mode=TwoWay}" Foreground="White" Style="{StaticResource WhenIdle}" Margin="0,0,0,7"/>
       <TextBlock Text="Template geometry selected. Switch to saved geometry in the full Workbench." Foreground="#FFD37B" TextWrapping="Wrap" Visibility="{Binding UseCalculatedGeometry, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,5"/>
       <TextBlock Text="Unsaved landmark pending. Finish it in the full Workbench." Foreground="#FFD37B" TextWrapping="Wrap" Visibility="{Binding HasPlacementCandidate, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,5"/>
