@@ -49,13 +49,18 @@ namespace LagoVista.PickAndPlace.GCodeTests
             _respond = RespondNormally;
         }
 
-        private void Emit(byte[] request, byte status, byte[] payload = null, byte? packet = null, byte? from = null)
+        private string CreateResponseLine(byte[] request, byte status, byte[] payload = null, byte? packet = null, byte? from = null)
         {
             payload = payload ?? Array.Empty<byte>();
             var bytes = new List<byte> { 0, from ?? Slot, packet ?? request[2], (byte)(payload.Length + 1), status };
             bytes.AddRange(payload);
             bytes.Insert(4, _protocol.CalcCRC(bytes));
-            _handlers?.Invoke(_machine.Object, "rs485-reply: " + string.Concat(bytes.Select(b => b.ToString("X2"))));
+            return "rs485-reply: " + string.Concat(bytes.Select(b => b.ToString("X2")));
+        }
+
+        private void Emit(byte[] request, byte status, byte[] payload = null, byte? packet = null, byte? from = null)
+        {
+            _handlers?.Invoke(_machine.Object, CreateResponseLine(request, status, payload, packet, from));
         }
 
         private void RespondNormally(byte[] request)
@@ -293,7 +298,12 @@ namespace LagoVista.PickAndPlace.GCodeTests
 
             // Complete the first read while a calibration operation has taken the machine.
             machineBusy = true;
-            Emit(firstRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[0]);
+            var firstResponseLine = CreateResponseLine(firstRequest, 0,
+                PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[0]);
+            var firstResponse = _protocol.ParseResponse(firstResponseLine.Substring("rs485-reply:".Length).Trim());
+            Assert.That(PhotonProtocolHandler.MatchesResponse(firstResponse, firstRequest[2], firstRequest[0]), Is.True,
+                $"Test response did not correlate: target={firstResponse.ToAddress}, source={firstResponse.FromAddress}, packet={firstResponse.PacketId}, expected slot={firstRequest[0]}, packet={firstRequest[2]}.");
+            _handlers?.Invoke(_machine.Object, firstResponseLine);
             await WaitUntilAsync(() => _vm.Status != null && _vm.Status.Contains("slot 2 of 2"),
                 $"Discovery did not yield while the machine was busy. Status='{_vm.Status}', sent={_sent.Count}, busy={_machine.Object.Busy}, handlers={(_handlers == null ? 0 : 1)}.");
             Assert.That(_sent.Count, Is.EqualTo(1), "The next slot must wait for the machine to become idle.");
