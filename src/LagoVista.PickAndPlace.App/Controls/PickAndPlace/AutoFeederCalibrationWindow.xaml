@@ -79,11 +79,26 @@
     </ScrollViewer>
    </Border>
    <Grid Grid.Column="1">
-    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Border Background="#101721" BorderBrush="#35475A" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Border Background="#263342" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+ <StackPanel>
+  <TextBlock Text="LAST POCKET OBSERVATION" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+  <TextBlock Text="{Binding PocketPresenceStatus}" FontSize="23" FontWeight="SemiBold">
+   <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#C9D8E7"/>
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Occupied"><Setter Property="Foreground" Value="#79E29C"/></DataTrigger>
+     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Empty"><Setter Property="Foreground" Value="#FF8B8B"/></DataTrigger>
+     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Unknown"><Setter Property="Foreground" Value="#FFD37B"/></DataTrigger>
+    </Style.Triggers>
+   </Style></TextBlock.Style>
+  </TextBlock>
+  <TextBlock Text="{Binding PocketReferenceStatus}" Foreground="#C9D8E7" FontSize="12" TextWrapping="Wrap"/>
+ </StackPanel>
+</Border>
+    <Border Grid.Row="1" Background="#101721" BorderBrush="#35475A" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
      <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}" Caption="LIVE POSITION CAMERA"/>
     </Border>
-    <WrapPanel Grid.Row="1" Margin="0,6,0,0">
+    <WrapPanel Grid.Row="2" Margin="0,6,0,0">
      <Button Content="Preview light (5 min idle)" Command="{Binding PreviewGeometryCommand}" Style="{StaticResource WorkbenchButton}"/>
      <Button Content="Light OFF" Command="{Binding TurnOffPreviewLightCommand}" Style="{StaticResource WorkbenchButton}"/>
      <TextBlock Text="{Binding Machine.TopLightOn, StringFormat='Top light: {0}'}" VerticalAlignment="Center" FontSize="12"/>

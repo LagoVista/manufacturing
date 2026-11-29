@@ -152,6 +152,21 @@
                     <TextBlock Text="{Binding Current.Slot, StringFormat='Slot {0}'}" FontSize="15" Foreground="#A7D6FF"/>
                     <TextBlock Text="{Binding Current.FeederId, StringFormat='Photon ID: {0}'}" FontFamily="Consolas" FontSize="14" TextWrapping="Wrap" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     <TextBlock Text="{Binding ConfiguredFeederStatus}" Foreground="White" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <Border Background="#263342" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+ <StackPanel>
+  <TextBlock Text="LAST POCKET OBSERVATION" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+  <TextBlock Text="{Binding PocketPresenceStatus}" FontSize="23" FontWeight="SemiBold">
+   <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#C9D8E7"/>
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Occupied"><Setter Property="Foreground" Value="#79E29C"/></DataTrigger>
+     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Empty"><Setter Property="Foreground" Value="#FF8B8B"/></DataTrigger>
+     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Unknown"><Setter Property="Foreground" Value="#FFD37B"/></DataTrigger>
+    </Style.Triggers>
+   </Style></TextBlock.Style>
+  </TextBlock>
+  <TextBlock Text="{Binding PocketReferenceStatus}" Foreground="#C9D8E7" FontSize="12" TextWrapping="Wrap"/>
+ </StackPanel>
+</Border>
                   </StackPanel>
                 </Border>
                 <Border Grid.Row="1" Background="#0C121B" BorderBrush="#3A4C60" BorderThickness="1" CornerRadius="8" ClipToBounds="True">

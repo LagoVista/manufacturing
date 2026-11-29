@@ -41,6 +41,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _restClient = restClient ?? throw new ArgumentNullException(nameof(restClient));
             PhotonFeederViewModel = photonFeederViewModel ?? throw new ArgumentNullException(nameof(photonFeederViewModel));
             PhotonFeederViewModel.PropertyChanged += PhotonFeederViewModel_PropertyChanged;
+            PropertyChanged += (_, e) =>
+            {
+                if(e.PropertyName==nameof(CurrentComponent) || e.PropertyName==nameof(CurrentComponentPackage))
+                    ClearPresenceDisplay(clearReferences:true);
+                else if(e.PropertyName==nameof(ManualSourceLocked) && ManualSourceLocked)
+                    ClearPresenceDisplay();
+            };
 
             CreateAutoFeederFromTemplateCommand = CreateCommand(CreateAutoFeederFromTemplateAsync, () => !string.IsNullOrEmpty(SelectedTemplateId));
             SetFeederFiducialLocationCommand = CreatedMachineConnectedSettingsCommand(async () => await CalibrateFeederPlacementAsync(), CanCalibratePlacement);
@@ -105,7 +112,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private void PhotonFeederViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if(e.PropertyName==nameof(IPhotonFeederViewModel.IsBusBusy) && PhotonFeederViewModel.IsBusBusy)
+            {
                 _validatedManualGeometry=null;
+                ClearPresenceDisplay();
+            }
             RaisePropertyChanged(nameof(ConfiguredFeedUncertain));
             RaisePropertyChanged(nameof(ConfiguredFeederStatus));
             RaiseCanExecuteChanged();
@@ -372,6 +382,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 if (PlacementBusy) return;
                 Set(ref _useCalculatedGeometry, value);
+                ClearPresenceDisplay();
                 NotifyGeometryChanged();
             }
         }
@@ -613,6 +624,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 if(PlacementBusy || value==_sessionOnlyCalibration) return;
                 Set(ref _sessionOnlyCalibration,value);
+                ClearPresenceDisplay(clearReferences:true);
                 _sessionTapeCalibration=null;
                 _validatedManualGeometry=null;
                 RaiseCanExecuteChanged();
@@ -684,6 +696,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             session.PresenceContext=_verifiedPresenceContext;
             if(occupied) session.Occupied=(double[])_verifiedAppearance.Clone();
             else session.Empty=(double[])_verifiedAppearance.Clone();
+            var effective=PocketAppearanceReference.Resolve(CurrentComponent?.PocketAppearanceReferences,
+                CurrentComponentPackage?.PocketAppearanceReferences,_verifiedPresenceContext,out var source);
+            ShowPresenceReferences(session.Occupied??effective.Occupied,session.Empty??effective.Empty,"session / "+source);
             PlacementStatus="SESSION ONLY: "+(occupied?"occupied":"empty")+" reference retained. "+
                 (!TapePocketPresence.Valid(session.Occupied)||!TapePocketPresence.Valid(session.Empty)
                     ? "Teach the other state." : TapePocketPresence.Distance(session.Occupied,session.Empty)<TapePocketPresence.MinimumSeparation
@@ -693,6 +708,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private async Task ValidateFeederV1Async(bool? teachOccupied=null,bool sessionOnly=false)
         {
             if(!CanNavigateGeometry() || UseCalculatedGeometry || HasPlacementCandidate) return;
+            ClearPresenceDisplay();
             var machine=Machine;
             var feeder=Current;
             var session=sessionOnly?_sessionTapeCalibration:null;
@@ -804,7 +820,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             finally
             {
                 ClearPickupProposal();
-                if(completed) _validatedManualGeometry=validated;
+                if(completed)
+                {
+                    _validatedManualGeometry=validated;
+                    if(!teachOccupied.HasValue) ShowVerifiedPresence();
+                }
                 if(machine?.Connected==true && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current))
                     try { machine.TopLightOn=completed || keepPreview; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                 _placementRunning=false;
@@ -907,6 +927,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if(sessionOnly) StoreSessionGeometry(machine,feeder);
                 else if(saveVerified) await SaveVerifiedPickupAsync(machine,feeder,Check);
                 PlacementStatus += $" | Total {clock.Elapsed.TotalSeconds:F1}s";
+                ShowVerifiedPresence();
                 completed=true;
             }
             catch(Exception ex)
@@ -1011,6 +1032,34 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private Point2D<double> _verifiedPocket;
         private double[] _verifiedAppearance;
         private PocketPresenceDecision _verifiedPresence;
+
+        // Presentation only: a completed optical observation, not a live sensor or pick gate.
+        private string _pocketPresenceStatus = "Not validated";
+        public string PocketPresenceStatus
+        {
+            get => _pocketPresenceStatus;
+            private set => Set(ref _pocketPresenceStatus,value);
+        }
+        private string _pocketReferenceStatus = "Validate or teach to check references.";
+        public string PocketReferenceStatus
+        {
+            get => _pocketReferenceStatus;
+            private set => Set(ref _pocketReferenceStatus,value);
+        }
+        private void ClearPresenceDisplay(bool clearReferences=false)
+        {
+            PocketPresenceStatus="Not validated";
+            if(clearReferences) PocketReferenceStatus="Validate or teach to check references.";
+        }
+        private void ShowVerifiedPresence()
+        {
+            PocketPresenceStatus=_verifiedPresence==PocketPresenceDecision.Present ? "Occupied" :
+                _verifiedPresence==PocketPresenceDecision.Empty ? "Empty" : "Unknown";
+        }
+        private void ShowPresenceReferences(double[] occupied,double[] empty,string source)
+        {
+            PocketReferenceStatus=$"Occupied: {(TapePocketPresence.Valid(occupied)?"taught":"not taught")} | Empty: {(TapePocketPresence.Valid(empty)?"taught":"not taught")} | {source}";
+        }
         private string _verifiedPresenceContext;
         private string PresenceContext(IMachine machine,AutoFeeder feeder)
         {
@@ -1074,6 +1123,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if(componentOnly) component.PocketAppearanceReferences=references;
             else package.PocketAppearanceReferences=references;
             var effective=PocketAppearanceReference.Resolve(component.PocketAppearanceReferences,package.PocketAppearanceReferences,context,out var source);
+            ShowPresenceReferences(effective.Occupied,effective.Empty,source);
             var separation=TapePocketPresence.Distance(effective.Occupied,effective.Empty);
             PlacementStatus=$"{(occupied?"Occupied":"Empty")} reference saved to {(componentOnly?"component":"package")} ({source}). "+
                 (!TapePocketPresence.Valid(effective.Occupied)||!TapePocketPresence.Valid(effective.Empty)
@@ -1158,6 +1208,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private void ClearPickupProposal()
         {
             _validatedManualGeometry=null;
+            ClearPresenceDisplay();
             _proposedPickup = null;
             _measuredTapeHole = null;
             _verifiedPocket = null;
@@ -1222,6 +1273,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if(!ProposedPickupValid()) throw new InvalidOperationException("No verified pickup proposal.");
             var machine=Machine;
             var feeder=Current;
+            ClearPresenceDisplay(clearReferences:true);
             _verifiedPocket=null;
             _verifiedAppearance=null;
             _verifiedPresence=PocketPresenceDecision.Ambiguous;
@@ -1366,6 +1418,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                     reference.Empty=session.Empty??reference.Empty;
                                     _presenceReferenceSource="session / catalog";
                                 }
+                                ShowPresenceReferences(reference.Occupied,reference.Empty,_presenceReferenceSource);
                                 var first=TapePocketPresence.Evaluate(samples[0],reference.Occupied,reference.Empty);
                                 if(samples.All(s=>TapePocketPresence.Evaluate(s,reference.Occupied,reference.Empty)==first))
                                     _verifiedPresence=first;
@@ -1398,6 +1451,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 capture?.BeginPocketCalibrationObservation();
                 if(!inSequence)
                 {
+                    if(completed) ShowVerifiedPresence();
                     if(machine?.Connected==true)
                         try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                     _placementRunning=false;
@@ -2079,6 +2133,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private void ClearPlacementCandidate()
         {
             _sessionTapeCalibration=null;
+            ClearPresenceDisplay(clearReferences:true);
             if (_placementCandidate != null)
                 PlacementStatus = "Unsaved placement candidate cleared; calibrate again before saving.";
             Interlocked.Increment(ref _placementGeneration);
