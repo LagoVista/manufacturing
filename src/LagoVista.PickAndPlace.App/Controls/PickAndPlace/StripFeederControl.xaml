@@ -9,6 +9,7 @@
              xmlns:ucb="clr-namespace:LagoVista.XPlat;assembly=LagoVista.XPlat.WPF"
              xmlns:mch="clr-namespace:LagoVista.PickAndPlace.App.Controls.Machine"
              xmlns:ui="clr-namespace:LagoVista.PickAndPlace.App.Controls.UI"
+             xmlns:cal="clr-namespace:LagoVista.PickAndPlace.App.Controls.Machine.Calibration"
              xmlns:vm="clr-namespace:LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;assembly=LagoVista.PickAndPlace"                                                                 
              d:DataContext="{d:DesignInstance vm:IStripFeederViewModel }"
              mc:Ignorable="d" 
@@ -17,6 +18,250 @@
     <!-- Independently scroll the long editor while keeping the interactive
          3D feeder rendering visible. The splitter lets the operator reclaim
          unused space from either side without hiding the visualization. -->
+<TabControl Background="#181F29" BorderThickness="0">
+  <TabItem Header="Workbench">
+    <Grid Background="#181F29" ClipToBounds="True" Loaded="Workbench_Loaded">
+      <Grid.Resources>
+        <Style x:Key="WorkbenchButton" TargetType="Button">
+          <Setter Property="Background" Value="#246CA5"/><Setter Property="Foreground" Value="White"/>
+          <Setter Property="BorderBrush" Value="#4D94CD"/><Setter Property="Padding" Value="10,6"/>
+          <Setter Property="MinHeight" Value="32"/><Setter Property="FontSize" Value="13"/>
+          <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,6,5"/>
+        </Style>
+        <Style x:Key="WorkbenchText" TargetType="TextBlock">
+          <Setter Property="Foreground" Value="White"/><Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="WorkbenchCard" TargetType="Border">
+          <Setter Property="Background" Value="#232F3D"/><Setter Property="BorderBrush" Value="#394B60"/>
+          <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="7"/>
+          <Setter Property="Padding" Value="10"/><Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+      </Grid.Resources>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Border Background="#263342" CornerRadius="8" Padding="13" Margin="10,10,10,8">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel>
+            <TextBlock Text="MACHINE PREPARATION / STRIP FEEDERS" Foreground="#A7D6FF" FontSize="12" FontWeight="Bold"/>
+            <TextBlock Text="Strip Feeder Workbench" FontSize="25" FontWeight="SemiBold" Margin="0,3"/>
+            <TextBlock Text="Select a feeder row and test pocket. Tune vision and verify pickup without advancing inventory." Foreground="#D0DEEB"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Content="Calibrate feeder" Click="OpenFeederCalibration_Click" Style="{StaticResource WorkbenchButton}"/>
+            <CheckBox x:Name="ShowAdvanced" Content="Advanced" IsChecked="False" Foreground="White" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Grid Grid.Row="1" Margin="10,0,10,8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="285"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Border Grid.Column="0" Background="#202B38" CornerRadius="8" Padding="9" Margin="0,0,9,0">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="155"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <StackPanel Margin="0,0,0,7">
+              <TextBlock Text="CONFIGURED STRIP FEEDERS" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+              <TextBlock Text="{Binding Feeders.Count, StringFormat='{}{0} feeders'}" FontSize="20" FontWeight="SemiBold"/>
+            </StackPanel>
+            <DataGrid Grid.Row="1" ItemsSource="{Binding Feeders}" SelectedItem="{Binding Current, Mode=TwoWay}"
+                      AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" Background="#202B38"
+                      Foreground="White" RowBackground="#2A3949" AlternatingRowBackground="#263342"
+                      BorderThickness="0" SelectionUnit="FullRow">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Feeder" Binding="{Binding Name}" Width="*"/>
+                <DataGridTextColumn Header="ID" Binding="{Binding FeederId}" Width="55"/>
+                <DataGridTextColumn Header="Rows" Binding="{Binding Rows.Count}" Width="48"/>
+              </DataGrid.Columns>
+              <DataGrid.Style><Style TargetType="DataGrid"><Style.Triggers>
+                <DataTrigger Binding="{Binding ManualSourceLocked}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                <DataTrigger Binding="{Binding FeederFlowRunning}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+              </Style.Triggers></Style></DataGrid.Style>
+            </DataGrid>
+            <StackPanel Grid.Row="2" Margin="0,8,0,5">
+              <TextBlock Text="ROWS / COMPONENTS" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+              <TextBlock Text="{Binding Current.Name, TargetNullValue='Select a strip feeder'}" FontSize="16" FontWeight="SemiBold"/>
+            </StackPanel>
+            <DataGrid Grid.Row="3" ItemsSource="{Binding Current.Rows}" SelectedItem="{Binding CurrentRow, Mode=TwoWay}"
+                      SelectionChanged="Rows_SelectionChanged" AutoGenerateColumns="False" IsReadOnly="True"
+                      CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                      Background="#202B38" Foreground="White" RowBackground="#2A3949"
+                      AlternatingRowBackground="#263342" BorderThickness="0" SelectionUnit="FullRow">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Row" Binding="{Binding RowIndex}" Width="42"/>
+                <DataGridTextColumn Header="Current" Binding="{Binding CurrentPartIndex}" Width="58"/>
+                <DataGridTextColumn Header="Capacity" Binding="{Binding PartCapacity}" Width="58"/>
+                <DataGridTextColumn Header="Component" Binding="{Binding Component.Text}" Width="*"/>
+              </DataGrid.Columns>
+              <DataGrid.Style><Style TargetType="DataGrid"><Style.Triggers>
+                <DataTrigger Binding="{Binding ManualSourceLocked}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                <DataTrigger Binding="{Binding FeederFlowRunning}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+              </Style.Triggers></Style></DataGrid.Style>
+            </DataGrid>
+            <Border Grid.Row="4" Background="#263342" CornerRadius="6" Padding="8" Margin="0,8,0,0">
+              <StackPanel>
+                <TextBlock Text="SELECTED ROW" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+                <TextBlock Text="{Binding CurrentRow.Component.Text, TargetNullValue='Select a row with an assigned component'}" FontWeight="SemiBold" Margin="0,3"/>
+                <TextBlock Text="{Binding CurrentPartIndex, StringFormat='Current production index: {0}'}" FontSize="12" Foreground="#D6E4F2"/>
+                <TextBlock Text="{Binding TotalPartsInFeederRow, StringFormat='Parts in row: {0}'}" FontSize="12" Foreground="#D6E4F2"/>
+                <Button Content="Go to current production part" Command="{Binding GoToCurrentPartCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,7,0,0"/>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+        <Grid Grid.Column="1" Margin="0,0,9,0">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Border Background="#263342" CornerRadius="8" Padding="11" Margin="0,0,0,7">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="{Binding Current.Name, TargetNullValue='Select a strip feeder'}" FontSize="21" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding CurrentRow.RowIndex, StringFormat='Row {0}', TargetNullValue='No row selected'}" Foreground="#A7D6FF" FontSize="14"/>
+                <TextBlock Text="{Binding CurrentRow.Component.Text, StringFormat='Component: {0}', TargetNullValue='Component not assigned'}" FontSize="13"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                <TextBlock Text="{Binding CurrentPartIndex, StringFormat='PRODUCTION INDEX  {0}'}" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+                <TextBlock Text="{Binding AvailablePartsInFeederRow, StringFormat='Remaining: {0}'}" FontSize="13" HorizontalAlignment="Right"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Border Grid.Row="1" Background="#0C121B" BorderBrush="#3A4C60" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+            <Grid>
+              <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}" Caption="LIVE POSITION CAMERA / STRIP FEEDER">
+                <cal:CalibrationVideoSurface.Style>
+                  <Style TargetType="{x:Type cal:CalibrationVideoSurface}">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding ManualInspectionCameraActive}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </cal:CalibrationVideoSurface.Style>
+              </cal:CalibrationVideoSurface>
+              <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PartInspectionCaptureService.CaptureImage}" Caption="LIVE BOTTOM CAMERA / PART INSPECTION">
+                <cal:CalibrationVideoSurface.Style>
+                  <Style TargetType="{x:Type cal:CalibrationVideoSurface}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding ManualInspectionCameraActive}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </cal:CalibrationVideoSurface.Style>
+              </cal:CalibrationVideoSurface>
+            </Grid>
+          </Border>
+          <Border Grid.Row="2" Background="#263342" CornerRadius="7" Padding="8" Margin="0,7,0,0">
+            <StackPanel>
+              <WrapPanel>
+                <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
+                <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
+                <TextBlock Text="{Binding Machine.PositionImageCaptureService.Profile.Key, StringFormat='Profile: {0}'}" Foreground="#A9D9FF" VerticalAlignment="Center" Margin="5,0"/>
+              </WrapPanel>
+              <TextBlock Text="{Binding Machine.PositionImageCaptureService.CaptureDiagnostics}" FontSize="11" Foreground="#D6E4F2" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding ManualStatus}" FontSize="12" Foreground="#A7D6FF" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+        <ScrollViewer Grid.Column="2" Width="330" Visibility="{Binding IsChecked, ElementName=ShowAdvanced, Converter={StaticResource BoolToVisibilityConverter}}"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel>
+            <Border Background="#263342" BorderBrush="#4A6077" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+              <StackPanel>
+                <TextBlock Text="MANUAL PICK TEST" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
+                <TextBlock Text="{Binding Current.Name}" FontSize="16" FontWeight="SemiBold" Margin="0,3"/>
+                <TextBlock Text="{Binding ManualSourceDescription}" FontSize="12" Foreground="#D6E4F2"/>
+                <TextBlock Text="{Binding CurrentComponent.Name, StringFormat='Component: {0}', TargetNullValue='Component: not assigned'}" FontSize="12"/>
+                <TextBlock Text="{Binding CurrentComponentPackage.Name, StringFormat='Package: {0}', TargetNullValue='Package: not assigned'}" FontSize="12" Margin="0,0,0,5"/>
+                <StackPanel Orientation="Horizontal" Visibility="{Binding ManualHasPocketIndex, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,2,0,6">
+                  <TextBlock Text="Test pocket (not inventory index)" VerticalAlignment="Center" FontSize="12" Margin="0,0,8,0"/>
+                  <TextBox Text="{Binding ManualPocketIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="54" VerticalContentAlignment="Center">
+                    <TextBox.Style><Style TargetType="TextBox"><Style.Triggers>
+                      <DataTrigger Binding="{Binding ManualSourceLocked}" Value="True"><Setter Property="IsReadOnly" Value="True"/></DataTrigger>
+                    </Style.Triggers></Style></TextBox.Style>
+                  </TextBox>
+                </StackPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <TextBlock Text="{Binding ManualHead, StringFormat='Head: {0}'}" FontWeight="SemiBold"/>
+                  <TextBlock Grid.Column="1" Text="{Binding ManualNozzle, StringFormat='Nozzle: {0}'}" TextWrapping="Wrap"/>
+                  <TextBlock Grid.Row="1" Text="{Binding ManualPickHeight, StringFormat='Pick height: {0}'}" Foreground="#A9D9FF"/>
+                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ManualVacuum, StringFormat='Vacuum: {0}'}" TextWrapping="Wrap"/>
+                </Grid>
+                <UniformGrid Columns="2" Margin="0,8,0,0">
+                  <Button Content="1. Go to pickup" Command="{Binding ManualGoCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,4,4"/>
+                  <Button Content="2. Pick part" Command="{Binding ManualPickCommand}" Style="{StaticResource WorkbenchButton}" Margin="4,0,0,4"/>
+                  <Button Content="3. Check vacuum" Command="{Binding ManualCheckPresentCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,4,4"/>
+                  <Button Content="4. Bottom camera" Command="{Binding ManualInspectCommand}" Style="{StaticResource WorkbenchButton}" Margin="4,0,0,4"/>
+                </UniformGrid>
+                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                  <TextBox Text="{Binding ManualAngle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="60" VerticalContentAlignment="Center" Margin="0,0,6,4"/>
+                  <Button Content="5. Rotate (deg)" Command="{Binding ManualRotateCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                </StackPanel>
+                <Button Content="6. Return to original pocket" Command="{Binding ManualReturnCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                <Button Content="7. Confirm release (vacuum)" Command="{Binding ManualConfirmReleaseCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
+                <Button Content="Visually confirm release / recovery" Command="{Binding ManualVisualReleaseCommand}" Style="{StaticResource WorkbenchButton}" Background="#45576B" Margin="0,0,0,4"/>
+                <TextBlock Text="{Binding ManualStatus}" Foreground="#A7D6FF" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock Text="Supervised only. No strip index update or inventory consumption." Foreground="#C9D8E7" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border Background="#263342" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+              <StackPanel>
+                <TextBlock Text="STRIP FEEDER GEOMETRY" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
+                <CheckBox Content="Use calculated geometry" IsChecked="{Binding UseCalculated, Mode=TwoWay}" Foreground="White" Margin="0,6,0,6"/>
+                <UniformGrid Columns="2">
+                  <Button Content="Go to origin" Command="{Binding GoToFeederOriginCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Go to reference hole" Command="{Binding GoToFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Go to first tape hole" Command="{Binding GoToFirstFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Go to last tape hole" Command="{Binding GoToLastFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Find last hole" Command="{Binding FindLastFeederReferenceHoleCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Go to current part" Command="{Binding GoToCurrentPartCommand}" Style="{StaticResource WorkbenchButton}"/>
+                </UniformGrid>
+                <WrapPanel Margin="0,4,0,0">
+                  <Button Content="Frame barcode" Command="{Binding FrameFeederBarcodeCommand}" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Scan barcode" Command="{Binding ScanFeederBarcodeCommand}" Style="{StaticResource WorkbenchButton}"/>
+                </WrapPanel>
+                <TextBlock Text="{Binding FeederBarcodeScanStatus}" Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding FeederBarcodeScanDetails}" Foreground="#A9D9FF" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              </StackPanel>
+            </Border>
+            <Border Background="#263342" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+              <StackPanel>
+                <TextBlock Text="VISION / ALGORITHM INPUT" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
+                <WrapPanel Margin="0,6,0,4">
+                  <CheckBox Content="Show raw image" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.ShowOriginalImage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Shape detection" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.PerformShapeDetection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Find rectangles" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.FindRectangles, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,0,0,4">
+                  <CheckBox Content="Apply threshold" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.ApplyThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Auto threshold (Otsu)" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.AutoThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Invert" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.Invert, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                </WrapPanel>
+                <Grid Margin="0,4,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Threshold" VerticalAlignment="Center" Margin="0,0,7,0" FontSize="12"/>
+                  <Slider Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                          Value="{Binding Machine.PositionImageCaptureService.Profile.PrimaryThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                    <Slider.Style><Style TargetType="Slider"><Style.Triggers>
+                      <DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.AutoThreshold}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Machine.PositionImageCaptureService.Profile.ApplyThreshold}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                    </Style.Triggers></Style></Slider.Style>
+                  </Slider>
+                  <TextBlock Grid.Column="2" Text="{Binding Machine.PositionImageCaptureService.Profile.PrimaryThreshold, StringFormat='{}{0}/100'}" Foreground="#A9D9FF" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock Text="Raw image shows camera input; disable it to inspect the detector's processed image. Tune only while the machine is stationary." Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+      <Border Grid.Row="2" Background="#263342" CornerRadius="7" Padding="9" Margin="10,0,10,10">
+        <StackPanel>
+          <TextBlock Text="{Binding FeederCalibrationStatus}" Foreground="#A9D9FF" FontSize="12" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding StatusMessage}" Foreground="White" FontSize="13" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </TabItem>
+  <TabItem Header="Configuration">
     <Grid ClipToBounds="True">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*" MinWidth="540"/>
@@ -287,7 +532,6 @@
                                 </Button>
                             </StackPanel>
                             
-                            <Button Content="Manual part manipulation" Style="{StaticResource CommandButton}" Click="OpenManualManipulation_Click" HorizontalAlignment="Left"/>
                          </StackPanel>
                      </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="1" Visibility="{Binding CurrentComponent, Converter={StaticResource NoTNullToVisibilityConverter}}">
@@ -341,4 +585,6 @@
         <local:StripFeederRender Grid.Column="2" StripFeeder="{Binding Current}" />
 
     </Grid>
+  </TabItem>
+</TabControl>
 </ucb:VMBoundUserControl>
