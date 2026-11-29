@@ -66,7 +66,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             CalculatePickupCommand = CreateCommand(async () => await MeasureTapeHoleAsync(false), CanNavigateGeometry);
             GoToProposedPickupCommand = CreateCommand(async () => await NavigateGeometryAsync(GeometryTarget.ProposedPickup), () => CanNavigateGeometry() && ProposedPickupValid());
             CenterPocketCommand = CreateCommand(async () => await CenterPocketAsync(), () => CanNavigateGeometry() && ProposedPickupValid());
-            CalibratePickupCommand = CreateCommand(async () => await CalibratePickupAsync(), () => CanNavigateGeometry() && !UseCalculatedGeometry && !HasPlacementCandidate);
+            CalibratePickupCommand = CreateCommand(async () => { await CalibratePickupAsync(); }, () => CanNavigateGeometry() && !UseCalculatedGeometry && !HasPlacementCandidate);
             CalibrateFeederCommand = CreateCommand(async () =>
             {
                 if(SessionOnlyCalibration) await CalibratePickupAsync(sessionOnly:true);
@@ -577,19 +577,20 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // Reuse the existing landmark measurement and identity-verified save.
         // No rail reference changes and no tape movement.
-        private async Task CalibrateFeederV1Async(bool tapePrepared=false)
+        private async Task<bool> CalibrateFeederV1Async(bool tapePrepared=false)
         {
-            if(!CanCalibratePlacement() || UseCalculatedGeometry || HasPlacementCandidate) return;
+            if(!CanCalibratePlacement() || UseCalculatedGeometry || HasPlacementCandidate) return false;
             var machine=Machine;
             var feeder=Current;
             var clock=System.Diagnostics.Stopwatch.StartNew();
             await CalibrateFeederPlacementAsync(useNominalApproach:true, previewAfterMeasurement:false);
-            if(!ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) || !HasPlacementCandidate) return;
+            if(!ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) || !HasPlacementCandidate) return false;
             await SaveCoreAsync(true);
             if(!ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) ||
-                HasPlacementCandidate || LandmarkState!="Feeder offset saved") return;
-            await CalibratePickupAsync(saveVerified:true,tapePrepared:tapePrepared);
+                HasPlacementCandidate || LandmarkState!="Feeder offset saved") return false;
+            var completed=await CalibratePickupAsync(saveVerified:true,tapePrepared:tapePrepared);
             PlacementStatus += $" | Full calibration {clock.Elapsed.TotalSeconds:F1}s";
+            return completed;
         }
 
         private bool HasSavedTapeGeometry(AutoFeeder feeder)
@@ -705,27 +706,42 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     ? "References overlap; presence remains unknown." : "Both references available; validate fresh examples.");
         }
 
-        private async Task ValidateFeederV1Async(bool? teachOccupied=null,bool sessionOnly=false)
+        private async Task ValidateFeederV1Async(bool? teachOccupied=null,bool sessionOnly=false,
+            int advances=0,bool allowFullCalibration=true)
         {
             if(!CanNavigateGeometry() || UseCalculatedGeometry || HasPlacementCandidate) return;
             ClearPresenceDisplay();
             var machine=Machine;
             var feeder=Current;
             var session=sessionOnly?_sessionTapeCalibration:null;
-            if(sessionOnly && !SessionCalibrationValid(machine,feeder,session))
+            if(ManualSourceLocked || ConfiguredFeedUncertain)
             {
-                PlacementStatus="No applicable session calibration.";
-                if(!teachOccupied.HasValue) await CalibratePickupAsync(sessionOnly:true);
-                else PlacementStatus+=" Calibrate Feeder first.";
+                PlacementStatus="Return the held part or resolve the feed error before validation.";
                 return;
             }
-            if(!sessionOnly && !HasSavedTapeGeometry(feeder))
+
+            // One full calibration fallback for the entire request, including
+            // missing initial geometry. Keep the same three-pocket advance budget.
+            async Task CalibrateAndValidateAsync()
             {
-                PlacementStatus="No applicable saved tape calibration.";
-                if(!teachOccupied.HasValue && CanCalibratePlacement())
+                if(teachOccupied.HasValue || !allowFullCalibration ||
+                    !ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) ||
+                    ManualSourceLocked || ConfiguredFeedUncertain ||
+                    !(sessionOnly ? CanNavigateGeometry() : CanCalibratePlacement()))
+                {
+                    PlacementStatus+=" Full calibration required; unlock settings if needed.";
+                    return;
+                }
+                var calibrated=sessionOnly ? await CalibratePickupAsync(sessionOnly:true) :
                     await CalibrateFeederV1Async();
-                else
-                    PlacementStatus+=" Unlock settings and run Calibrate Feeder.";
+                if(calibrated && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current))
+                    await ValidateFeederV1Async(sessionOnly:sessionOnly,advances:advances,allowFullCalibration:false);
+            }
+
+            if(sessionOnly ? !SessionCalibrationValid(machine,feeder,session) : !HasSavedTapeGeometry(feeder))
+            {
+                PlacementStatus=sessionOnly?"No applicable session calibration.":"No applicable saved tape calibration.";
+                await CalibrateAndValidateAsync();
                 return;
             }
             var clock=System.Diagnostics.Stopwatch.StartNew();
@@ -736,9 +752,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if(!landmark.Successful || !pickup.Successful || package==null) return;
             var expectedHole=sessionOnly?session.Hole:landmark.Result+feeder.TapeHoleOffset;
             var expectedPickup=sessionOnly?session.Pickup:pickup.Result;
+            var target=expectedPickup;
+            var measuredHole=expectedHole;
             var recalibrate=false;
             var completed=false;
             var keepPreview=false;
+            var recoveredHole=false;
+            var navigate=true;
             SessionTapeCalibration validated=null;
             _validatedManualGeometry=null;
             _placementRunning=true;
@@ -750,66 +770,120 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     RequireGeometryContext(machine,feeder);
                     var current=FindFeederFiducial();
                     var currentPickup=FindPickLocation();
-                    if(generation!=Volatile.Read(ref _placementGeneration) ||
+                    if(ManualSourceLocked || ConfiguredFeedUncertain ||
+                        generation!=Volatile.Read(ref _placementGeneration) ||
                         !ReferenceEquals(package,CurrentComponentPackage) || CurrentComponent?.Id!=feeder.Component?.Id ||
                         !current.Successful || !currentPickup.Successful ||
                         (sessionOnly ? !ReferenceEquals(session,_sessionTapeCalibration) || !SessionCalibrationValid(machine,feeder,session) :
                             !HasSavedTapeGeometry(feeder) ||
                             BoardRigidTransform.Distance(current.Result+feeder.TapeHoleOffset,expectedHole)>0.000001 ||
                             BoardRigidTransform.Distance(currentPickup.Result,expectedPickup)>0.000001))
-                        throw new InvalidOperationException("Saved feeder geometry changed during validation.");
+                        throw new InvalidOperationException("Feeder geometry, motion state or feed completion changed during validation.");
                 }
-                Check();
-                // Teaching intentionally observes the operator-presented pocket
-                // without moving the tape. Routine Validate takes up slack.
-                if(!teachOccupied.HasValue)
-                    await PrepareTapeForObservationAsync(machine,feeder,Check);
-                // Use the saved tape phase, then translate the current pocket
-                // by the observed hole displacement. No persistent geometry save.
-                await NavigateGeometryAsync(GeometryTarget.TapeHole,true,Check,expectedHole);
-                Check();
-                await MeasureTapeHoleAsync(false,true,Check,validationHole:expectedHole);
-                Check();
-                if(!ProposedPickupValid()) throw new InvalidOperationException("Tape reference not verified.");
-                var tapeShift=_measuredTapeHole-expectedHole;
-                keepPreview=true;
-                if(!AutoFeederPlacementMath.TryTranslatePickup(expectedHole,_measuredTapeHole,expectedPickup,
-                    machine.Settings.WorkAreaSize,out var correctedPickup))
+
+                while(true)
                 {
-                    recalibrate=true;
-                    PlacementStatus="Tape shift outside the saved hole phase; calibration required.";
-                }
-                else
-                {
-                    await NavigateGeometryAsync(GeometryTarget.Pickup,true,Check,correctedPickup);
                     Check();
-                    await CenterPocketAsync(true,Check,validateOnly:true,session:session,validationTarget:correctedPickup);
+                    if(navigate)
+                        await NavigateGeometryAsync(GeometryTarget.Pickup,true,Check,target);
                     Check();
+                    keepPreview=true;
+                    try
+                    {
+                        await CenterPocketAsync(true,Check,validateOnly:true,session:session,validationTarget:target);
+                        Check();
+                    }
+                    catch(PocketNotObservedException)
+                    {
+                        if(recoveredHole)
+                        {
+                            recalibrate=true;
+                            PlacementStatus="No pocket after tape-hole correction.";
+                            break;
+                        }
+                        // No outline is not an empty pocket. Recover the phase
+                        // using the existing saved-hole observation, then retry.
+                        recoveredHole=true;
+                        try
+                        {
+                            await NavigateGeometryAsync(GeometryTarget.TapeHole,true,Check,expectedHole);
+                            await MeasureTapeHoleAsync(false,true,Check,validationHole:expectedHole);
+                            Check();
+                            if(!AutoFeederPlacementMath.TryTranslatePickup(expectedHole,_measuredTapeHole,expectedPickup,
+                                machine.Settings.WorkAreaSize,out var correctedPickup))
+                            {
+                                recalibrate=true;
+                                PlacementStatus="Tape shift outside the saved hole phase.";
+                                break;
+                            }
+                            measuredHole=_measuredTapeHole;
+                            target=correctedPickup;
+                            navigate=true;
+                            continue;
+                        }
+                        catch(TapeHoleNotObservedException ex)
+                        {
+                            recalibrate=true;
+                            PlacementStatus=ex.Message;
+                            break;
+                        }
+                    }
+                    catch(PocketGeometryMismatchException ex)
+                    {
+                        // A bounded centering attempt already failed. Do not
+                        // advance a part or loop indefinitely on uncertain geometry.
+                        PlacementStatus=ex.Message;
+                        break;
+                    }
+
                     if(teachOccupied.HasValue)
                     {
                         if(sessionOnly) StoreSessionPresence(machine,feeder,session,teachOccupied.Value);
                         else await SavePresenceReferenceAsync(machine,feeder,Check,teachOccupied.Value);
                     }
+                    else if(_verifiedPresence==PocketPresenceDecision.Empty && advances<3)
+                    {
+                        target=_verifiedPocket;
+                        if(!TryPocketPitch(out var pitch))
+                            throw new InvalidOperationException("Assigned component pitch unavailable.");
+                        machine.SendSafeMoveHeight();
+                        await PlacementIdleAsync(machine,feeder);
+                        Check();
+                        if(!PhotonFeederViewModel.IsInitialized((byte)feeder.Slot,feeder.FeederId))
+                        {
+                            var initialized=await PhotonFeederViewModel.InitializeFeederAsync((byte)feeder.Slot,feeder.FeederId);
+                            if(!initialized.Successful) throw new InvalidOperationException(initialized.ErrorMessage);
+                        }
+                        await WaitGeometryIdleAsync(machine,feeder);
+                        Check();
+                        PlacementStatus=$"Empty pocket: advancing {pitch:F2} mm ({advances+1}/3).";
+                        var advanced=await PhotonFeederViewModel.AdvanceFeed((byte)feeder.Slot,pitch,feeder.FeederId);
+                        if(!advanced.Successful) throw new InvalidOperationException(advanced.ErrorMessage);
+                        advances++;
+                        await WaitGeometryIdleAsync(machine,feeder);
+                        Check();
+                        // Same station, a different pocket. Verify fresh geometry
+                        // and appearance before deciding whether to advance again.
+                        recoveredHole=false;
+                        navigate=false;
+                        continue;
+                    }
                     else
-                        PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}Tape and pocket geometry verified | Current tape correction {FormatGeometry(tapeShift)} mm (not saved) | {PresenceSummary(_verifiedPresence)} | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
+                    {
+                        var result=_verifiedPresence==PocketPresenceDecision.Present ? "READY TO PICK — occupied" :
+                            _verifiedPresence==PocketPresenceDecision.Empty ? "POCKET EMPTY — three advances exhausted" :
+                            "PRESENCE UNKNOWN — no automatic advance";
+                        PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}{result} | Pocket correction {FormatGeometry(_verifiedPocket-expectedPickup)} mm (not saved) | Advances: {advances}/3 | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
+                    }
                     validated=new SessionTapeCalibration
                     {
                         Machine=machine,Feeder=feeder,ComponentId=feeder.Component?.Id,PackageId=package.PackageId,
-                        FeederId=feeder.FeederId,Slot=feeder.Slot,Generation=generation,Rotation=_proposalRotation,
-                        Landmark=landmark.Result,BaselinePickup=pickup.Result,Hole=_measuredTapeHole,Pickup=_verifiedPocket
+                        FeederId=feeder.FeederId,Slot=feeder.Slot,Generation=generation,Rotation=GetRail()?.Rotation?.Value,
+                        Landmark=landmark.Result,BaselinePickup=pickup.Result,Hole=measuredHole,Pickup=_verifiedPocket
                     };
                     completed=true;
+                    break;
                 }
-            }
-            catch(PocketGeometryMismatchException ex)
-            {
-                recalibrate=true;
-                PlacementStatus=ex.Message;
-            }
-            catch(PocketNotObservedException ex)
-            {
-                PlacementStatus="Validation stopped: "+ex.Message;
-                machine?.AddStatusMessage(StatusMessageTypes.Warning,PlacementStatus);
             }
             catch(Exception ex)
             {
@@ -830,18 +904,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 _placementRunning=false;
                 RaiseCanExecuteChanged();
             }
-            if(recalibrate && !teachOccupied.HasValue)
-            {
-                if(ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current) &&
-                    generation==Volatile.Read(ref _placementGeneration) &&
-                    (sessionOnly ? CanNavigateGeometry() : CanCalibratePlacement()))
-                {
-                    if(sessionOnly) await CalibratePickupAsync(sessionOnly:true,tapePrepared:true);
-                    else await CalibrateFeederV1Async(tapePrepared:true);
-                }
-                else
-                    PlacementStatus+=" Calibration requires the original feeder and unlocked settings.";
-            }
+            if(recalibrate && !teachOccupied.HasValue &&
+                generation==Volatile.Read(ref _placementGeneration))
+                await CalibrateAndValidateAsync();
         }
 
         private async Task PrepareTapeForObservationAsync(IMachine machine,AutoFeeder feeder,Action Check)
@@ -877,9 +942,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             Check();
         }
 
-        private async Task CalibratePickupAsync(bool saveVerified=false,bool sessionOnly=false,bool tapePrepared=false)
+        private async Task<bool> CalibratePickupAsync(bool saveVerified=false,bool sessionOnly=false,bool tapePrepared=false)
         {
-            if (!CanNavigateGeometry() || UseCalculatedGeometry || HasPlacementCandidate) return;
+            if (!CanNavigateGeometry() || UseCalculatedGeometry || HasPlacementCandidate) return false;
             var machine=Machine;
             var feeder=Current;
             var generation=Volatile.Read(ref _placementGeneration);
@@ -944,6 +1009,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 NotifyGeometryChanged();
                 RaiseCanExecuteChanged();
             }
+            return completed;
         }
 
         private async Task NavigateGeometryAsync(GeometryTarget target,
@@ -1297,6 +1363,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             public PocketNotObservedException() : base("No fresh stable pocket within the bounded pickup region.") { }
         }
 
+        private sealed class TapeHoleNotObservedException : InvalidOperationException
+        {
+            public TapeHoleNotObservedException(string message) : base(message) { }
+        }
+
         private async Task ResolvePickupPhaseAsync(IMachine machine,Action check)
         {
             if(!_proposalRotation.HasValue ||
@@ -1338,7 +1409,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             if (!inSequence && (!CanNavigateGeometry() || !ProposedPickupValid())) return;
             sequenceCheck?.Invoke();
-            if(!ProposedPickupValid()) throw new InvalidOperationException("No verified pickup proposal.");
+            var directValidation=inSequence && validateOnly && validationTarget!=null && sequenceCheck!=null;
+            if(!directValidation && !ProposedPickupValid()) throw new InvalidOperationException("No verified pickup proposal.");
+            var observationLandmark=directValidation ? FindFeederFiducial().Result : _proposalLandmark;
             var machine=Machine;
             var feeder=Current;
             ClearPresenceDisplay(clearReferences:true);
@@ -1377,7 +1450,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 {
                     RequireGeometryContext(machine,feeder);
                     sequenceCheck?.Invoke();
-                    if(!ProposedPickupValid() || !ReferenceEquals(package,CurrentComponentPackage) ||
+                    if((!directValidation && !ProposedPickupValid()) || !ReferenceEquals(package,CurrentComponentPackage) ||
                         componentId!=CurrentComponent?.Id || componentId!=feeder.Component?.Id ||
                         !ReferenceEquals(capture,machine.PositionImageCaptureService) ||
                         !ReferenceEquals(camera,capture.Camera) || !ReferenceEquals(profile,capture.Profile) ||
@@ -1491,7 +1564,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 if(samples.All(s=>TapePocketPresence.Evaluate(s,reference.Occupied,reference.Empty)==first))
                                     _verifiedPresence=first;
                             }
-                            var measuredOffset=target-_proposalLandmark;
+                            var measuredOffset=target-observationLandmark;
                             PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. {PresenceSummary(_verifiedPresence)}.";
                             break;
                         }
@@ -1662,7 +1735,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 continue;
                             }
                         }
-                        throw new InvalidOperationException(allowSearch
+                        throw new TapeHoleNotObservedException(allowSearch
                             ? "No fresh stable tape hole at the nominal or alternate approaches. Inspect tape and calculated pickup."
                             : $"No fresh stable tape hole within {AutoFeederPlacementMath.TapeHoleAcquisitionRadius(radius,validationHole!=null):F2} mm of the estimated reference.");
                     }
