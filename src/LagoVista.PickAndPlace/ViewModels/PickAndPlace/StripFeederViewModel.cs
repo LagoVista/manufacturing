@@ -649,9 +649,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             // The shape detector uses the actual captured frame, not the Camera.ImageSize
             // configuration (the position camera may capture at a higher resolution).
             var pixels = feederVertical ? capture.CaptureFrameSize.Height : capture.CaptureFrameSize.Width;
-            // Advance slightly farther along the marker so the initial frame
-            // includes START plus at least two following bars for verification.
-            var shiftMm = pixels * 0.20 / pixelsPerMm;
+            // Position the START bar near the existing 35% FRAME guide,
+            // leaving the barcode sequence visible below it in the first frame.
+            var shiftMm = pixels * 0.40 / pixelsPerMm;
             // Avoid an unexpected long machine move when the camera size or
             // pixels/mm configuration is wrong. This button is only for framing.
             if (double.IsNaN(shiftMm) || double.IsInfinity(shiftMm) ||
