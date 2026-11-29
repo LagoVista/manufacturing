@@ -149,11 +149,7 @@
           </Border>
           <Border Grid.Row="2" Background="#263342" CornerRadius="7" Padding="8" Margin="0,7,0,0">
             <StackPanel>
-              <WrapPanel>
-                <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
-                <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
-                <TextBlock Text="{Binding Machine.PositionImageCaptureService.Profile.Key, StringFormat='Profile: {0}'}" Foreground="#A9D9FF" VerticalAlignment="Center" Margin="5,0"/>
-              </WrapPanel>
+              <TextBlock Text="{Binding Machine.PositionImageCaptureService.Profile.Key, StringFormat='POSITION PROFILE: {0}'}" Foreground="#A9D9FF" FontSize="11" FontWeight="Bold"/>
               <TextBlock Text="{Binding Machine.PositionImageCaptureService.CaptureDiagnostics}" FontSize="11" Foreground="#D6E4F2" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding ManualStatus}" FontSize="12" Foreground="#A7D6FF" TextWrapping="Wrap" Margin="0,4,0,0"/>
             </StackPanel>
@@ -226,6 +222,10 @@
               <StackPanel>
                 <TextBlock Text="VISION / ALGORITHM INPUT" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
                 <WrapPanel Margin="0,6,0,4">
+                  <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
+                  <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,2,0,4">
                   <CheckBox Content="Show raw image" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.ShowOriginalImage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
                   <CheckBox Content="Shape detection" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.PerformShapeDetection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
                   <CheckBox Content="Find rectangles" IsChecked="{Binding Machine.PositionImageCaptureService.Profile.FindRectangles, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
