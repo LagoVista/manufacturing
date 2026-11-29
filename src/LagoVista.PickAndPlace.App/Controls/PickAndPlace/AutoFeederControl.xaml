@@ -171,7 +171,32 @@
                   </StackPanel>
                 </Border>
                 <Border Grid.Row="1" Background="#0C121B" BorderBrush="#3A4C60" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-                  <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}" Caption="LIVE POSITION CAMERA  /  GEOMETRY PREVIEW"/>
+                  <Grid>
+                    <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}" Caption="LIVE POSITION CAMERA  /  FEEDER PICKUP">
+                      <cal:CalibrationVideoSurface.Style>
+                        <Style TargetType="{x:Type cal:CalibrationVideoSurface}">
+                          <Setter Property="Visibility" Value="Visible"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding ManualInspectionCameraActive}" Value="True">
+                              <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </cal:CalibrationVideoSurface.Style>
+                    </cal:CalibrationVideoSurface>
+                    <cal:CalibrationVideoSurface FrameSource="{Binding Machine.PartInspectionCaptureService.CaptureImage}" Caption="LIVE BOTTOM CAMERA  /  PART INSPECTION">
+                      <cal:CalibrationVideoSurface.Style>
+                        <Style TargetType="{x:Type cal:CalibrationVideoSurface}">
+                          <Setter Property="Visibility" Value="Collapsed"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding ManualInspectionCameraActive}" Value="True">
+                              <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </cal:CalibrationVideoSurface.Style>
+                    </cal:CalibrationVideoSurface>
+                  </Grid>
                 </Border>
                 <StackPanel Grid.Row="2" Margin="0,8,0,8">
                   <WrapPanel>
