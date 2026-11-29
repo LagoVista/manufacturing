@@ -495,7 +495,14 @@ namespace LagoVista.PickAndPlace
                     SendCommand($"G0 X{partInspectionCamera.AbsolutePosition.X.ToDim()} Y{partInspectionCamera.AbsolutePosition.Y.ToDim()} F{Settings.FastFeedRate} ");
 
 
-                if (partInspectionCamera.CurrentVisionProfile.DetectionHeight.HasValue)
+                if (Settings.FirmwareType == FirmwareTypes.LumenPnP_V4_Marlin)
+                {
+                    // T001 calibration established the selected head's PickHeight
+                    // as the bottom-camera inspection height on common-Z machines.
+                    if (CurrentMachineToolHead != null)
+                        SetToolHeadHeight(CurrentMachineToolHead.PickHeight);
+                }
+                else if (partInspectionCamera.CurrentVisionProfile.DetectionHeight.HasValue)
                 {
                     // Never lower the wrong (or an unselected) nozzle. This
                     // branch previously always commanded the LEFT head.

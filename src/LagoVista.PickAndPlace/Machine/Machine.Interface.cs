@@ -496,6 +496,21 @@ namespace LagoVista.PickAndPlace
                 return;
             }
 
+            if (Settings.FirmwareType == FirmwareTypes.LumenPnP_V4_Marlin)
+            {
+                // Use the same common-Z mapping as the calibrated nozzle inspection.
+                if (!NozzleInspectionPickHeight.TryResolveCommonZ(CurrentMachineToolHead.HeadIndex,
+                    height, Settings.SafMoveHeight, out var commonZ, out var error))
+                {
+                    AddStatusMessage(StatusMessageTypes.FatalError, error);
+                    return;
+                }
+
+                Enqueue(String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "G0 Z{0:0.###} F5000", commonZ));
+                return;
+            }
+
             if (_leftToolHead)
                 Enqueue($"G0 ZL{height} F100000");
             else
