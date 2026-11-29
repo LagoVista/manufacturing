@@ -268,11 +268,13 @@ namespace LagoVista.PickAndPlace.GCodeTests
             _vm.SlotsToSearch = 2;
             byte[] firstRequest = null;
             byte[] secondRequest = null;
+            var backgroundLeavesWorkbenchEnabled = false;
             _respond = request =>
             {
                 if (request[0] == 1)
                 {
                     firstRequest = request;
+                    backgroundLeavesWorkbenchEnabled = !_vm.IsBusBusy;
                     machineBusy = true; // A calibration operation starts while this read is in flight.
                     Emit(request, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: request[0]);
                 }
@@ -304,6 +306,8 @@ namespace LagoVista.PickAndPlace.GCodeTests
             await WaitUntilAsync(() => _vm.Status != null && _vm.Status.Contains("slot 2 of 2"),
                 $"Discovery did not yield while the machine was busy. Status='{_vm.Status}', sent={_sent.Count}, busy={_machine.Object.Busy}, handlers={(_handlers == null ? 0 : 1)}.");
             Assert.That(_sent.Count, Is.EqualTo(1), "The next slot must wait for the machine to become idle.");
+            Assert.That(backgroundLeavesWorkbenchEnabled, Is.True,
+                "A background read must not disable the operator's calibration controls.");
 
             machineBusy = false;
             await WaitUntilAsync(() => secondRequest != null, "The second feeder query did not resume.");
@@ -312,6 +316,65 @@ namespace LagoVista.PickAndPlace.GCodeTests
 
             Assert.That(_sent, Is.EqualTo(new[] { FeederCommands.GetId, FeederCommands.GetId }));
             Assert.That(_vm.DiscoveredFeeders.Count, Is.EqualTo(2));
+            Assert.That(_handlers, Is.Null);
+        }
+
+        [Test]
+        public async Task OperatorFeederRequestTakesPriorityOverBackgroundDiscovery()
+        {
+            _machine.SetupGet(m => m.IsPnPMachine).Returns(true);
+            _machine.SetupGet(m => m.Mode).Returns(LagoVista.Manufacturing.Models.OperatingMode.Manual);
+            _machine.SetupGet(m => m.Busy).Returns(false);
+            _machine.SetupGet(m => m.ToSendQueueCount).Returns(0);
+            _machine.SetupGet(m => m.UnacknowledgedBytesSent).Returns(0);
+
+            var positionCamera = new Mock<IImageCaptureService>();
+            positionCamera.SetupGet(c => c.IsCapturing).Returns(true);
+            var inspectionCamera = new Mock<IImageCaptureService>();
+            inspectionCamera.SetupGet(c => c.IsCapturing).Returns(true);
+            _machine.SetupGet(m => m.PositionImageCaptureService).Returns(positionCamera.Object);
+            _machine.SetupGet(m => m.PartInspectionCaptureService).Returns(inspectionCamera.Object);
+
+            _vm.SlotsToSearch = 2;
+            byte[] backgroundRequest = null;
+            byte[] operatorRequest = null;
+            byte[] secondDiscoveryRequest = null;
+            _respond = request =>
+            {
+                if (request[0] == 1 && backgroundRequest == null)
+                    backgroundRequest = request; // Hold the first background read open.
+                else if (request[0] == Slot)
+                    operatorRequest = request;
+                else if (request[0] == 2)
+                {
+                    secondDiscoveryRequest = request;
+                    Emit(request, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: request[0]);
+                }
+            };
+
+            _machine.Raise(m => m.MachineConnected += null, EventArgs.Empty);
+            await WaitUntilAsync(() => backgroundRequest != null, "Startup discovery did not begin.");
+            Assert.That(_vm.IsBusBusy, Is.False, "Background discovery must not claim the operator busy state.");
+
+            var operatorTask = _vm.VerifyFeederIdentityAsync(Slot, Id);
+            await Task.Delay(50);
+            Assert.That(operatorTask.IsCompleted, Is.False,
+                "The operator request should wait for the in-flight background read.");
+
+            Emit(backgroundRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: backgroundRequest[0]);
+            await WaitUntilAsync(() => operatorRequest != null, "The operator request did not get the next bus slot.");
+            Assert.That(_vm.IsBusBusy, Is.True, "The operator request should own the bus while it is executing.");
+
+            Emit(operatorRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: operatorRequest[0]);
+            Assert.That((await operatorTask).Successful, Is.True);
+
+            await WaitUntilAsync(() => secondDiscoveryRequest != null, "Background discovery did not resume after the operator request.");
+            await WaitUntilAsync(() => _vm.Status != null && _vm.Status.StartsWith("Scan complete: 2 found"),
+                "Background discovery did not finish after yielding to the operator.");
+            Assert.That(_sent, Is.EqualTo(new[] {
+                FeederCommands.GetId, FeederCommands.GetId, FeederCommands.GetId
+            }));
+            Assert.That(_vm.IsBusBusy, Is.False);
             Assert.That(_handlers, Is.Null);
         }
 
