@@ -763,12 +763,26 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         break;
                     }
 
-                    var frame = await capture.CaptureFeederBarcodeSignalAsync();
-                    if (!frame.Successful)
+                    // The live overlay is a 3/5-frame temporal median, while a
+                    // single raw frame can move a bar across a symbol-class boundary.
+                    // Capture five fresh frames at this stationary machine position
+                    // and feed their median to the scan. No held display frames are used.
+                    const int stableFrameCount = 5;
+                    var samples = new byte[stableFrameCount][];
+                    var sampleFailed = false;
+                    for (var sampleIndex = 0; sampleIndex < stableFrameCount; sampleIndex++)
                     {
-                        FeederBarcodeScanStatus = $"Scan stopped: {frame.ErrorMessage}";
-                        break;
+                        var frame = await capture.CaptureFeederBarcodeSignalAsync();
+                        if (!frame.Successful)
+                        {
+                            FeederBarcodeScanStatus = $"Scan stopped: {frame.ErrorMessage}";
+                            sampleFailed = true;
+                            break;
+                        }
+                        samples[sampleIndex] = frame.Result;
                     }
+                    if (sampleFailed)
+                        break;
 
                     // A feeder can be changed or its orientation edited while
                     // waiting for video/motion. Never move based on stale context.
@@ -779,8 +793,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         break;
                     }
 
+                    var stableSignal = FeederBarcodeSignal.CreateTemporalMedian(samples);
                     var machineAxisMm = vertical ? -location.Result.Y : location.Result.X;
-                    scan.AddCapture(frame.Result, machineAxisMm, capture.Camera.EffectivePixelsPerMM);
+                    scan.AddCapture(stableSignal, machineAxisMm, capture.Camera.EffectivePixelsPerMM);
                     if (scan.IsComplete)
                     {
                         // Keep the full diagnostic in machine history but show a
@@ -806,7 +821,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     // Advance a short distance to keep at least two common
                     // bars between frames. The overlap registration checks
                     // this rather than trusting machine mm for deduplication.
-                    var frameMm = frame.Result.Length / scan.PixelsPerMmFromStart;
+                    var frameMm = stableSignal.Length / scan.PixelsPerMmFromStart;
                     var stepMm = Math.Min(3.0, frameMm * 0.25);
                     if (double.IsNaN(stepMm) || double.IsInfinity(stepMm) ||
                         stepMm < 0.5 || totalMovedMm + stepMm > maximumTotalMoveMm)
