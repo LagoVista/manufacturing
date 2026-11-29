@@ -115,7 +115,7 @@
                         <TextBlock Text="Use on setup or after geometry changes." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,3" MinHeight="40" ToolTip="Check pickup geometry and presence first. Advance up to three confirmed empty pockets; recover tape position or calibrate only when necessary."/>
                         <TextBlock Text="Check the pickup pocket first. Up to three advances on confirmed empty pockets." FontSize="12" Foreground="#C9D8E7" TextWrapping="Wrap"/>
-                        <Button Content="Manual part manipulation" Click="OpenManualManipulation_Click" Style="{StaticResource WorkbenchButton}" Margin="0,6,0,0"/>
+                        <TextBlock Text="Manual pick testing is available under Advanced." Foreground="#A9D9FF" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         <Border Background="#232F3D" CornerRadius="6" Padding="8" Margin="0,6,0,0">
                           <StackPanel>
                             <TextBlock Text="MANUAL TAPE CONTROL" FontSize="11" FontWeight="Bold" Foreground="#A7D6FF"/>
