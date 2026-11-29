@@ -8,7 +8,7 @@ namespace LagoVista.PickAndPlace.Models
     public static class TapePocketPresence
     {
         public const int FeatureCount=LagoVista.Manufacturing.Models.PocketAppearanceReference.FeatureCount;
-        public const double MinimumSeparation=0.12;
+        public const double MinimumSeparation=0.06;
         public static bool Valid(double[] sample) => sample!=null && sample.Length==FeatureCount &&
             sample.All(v=>BoardRigidTransform.Finite(v) && v>=0 && v<=1);
         public static double Distance(double[] a,double[] b)

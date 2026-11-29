@@ -149,6 +149,19 @@ namespace LagoVista.PickAndPlace.GCodeTests
         }
 
         [Test]
+        public void DistinguishesLowContrastReferencesWithoutAcceptingMidpoint()
+        {
+            var occupied=S(.500);
+            var empty=S(.412);
+            Assert.That(TapePocketPresence.Evaluate(S(.490),occupied,empty),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(TapePocketPresence.Evaluate(S(.422),occupied,empty),Is.EqualTo(PocketPresenceDecision.Empty));
+            Assert.That(TapePocketPresence.Evaluate(S(.456),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.Evaluate(S(.470),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.Evaluate(S(.500),occupied,S(.445)),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.DescribeMatch(S(.490),occupied,empty),Does.Contain("Match max 0.026"));
+        }
+
+        [Test]
         public void RejectsOverlapAndNovelAppearance()
         {
             Assert.That(TapePocketPresence.Evaluate(S(.5),S(.5),S(.45)),Is.EqualTo(PocketPresenceDecision.Ambiguous));
