@@ -566,7 +566,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // Reuse the existing landmark measurement and identity-verified save.
         // No rail reference changes and no tape movement.
-        private async Task CalibrateFeederV1Async()
+        private async Task CalibrateFeederV1Async(bool tapePrepared=false)
         {
             if(!CanCalibratePlacement() || UseCalculatedGeometry || HasPlacementCandidate) return;
             var machine=Machine;
@@ -577,7 +577,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             await SaveCoreAsync(true);
             if(!ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) ||
                 HasPlacementCandidate || LandmarkState!="Feeder offset saved") return;
-            await CalibratePickupAsync(saveVerified:true);
+            await CalibratePickupAsync(saveVerified:true,tapePrepared:tapePrepared);
             PlacementStatus += $" | Full calibration {clock.Elapsed.TotalSeconds:F1}s";
         }
 
@@ -744,6 +744,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         throw new InvalidOperationException("Saved feeder geometry changed during validation.");
                 }
                 Check();
+                // Teaching intentionally observes the operator-presented pocket
+                // without moving the tape. Routine Validate takes up slack.
+                if(!teachOccupied.HasValue)
+                    await PrepareTapeForObservationAsync(machine,feeder,Check);
                 // Use the saved tape phase, then translate the current pocket
                 // by the observed hole displacement. No persistent geometry save.
                 await NavigateGeometryAsync(GeometryTarget.TapeHole,true,Check,expectedHole);
@@ -812,15 +816,48 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     generation==Volatile.Read(ref _placementGeneration) &&
                     (sessionOnly ? CanNavigateGeometry() : CanCalibratePlacement()))
                 {
-                    if(sessionOnly) await CalibratePickupAsync(sessionOnly:true);
-                    else await CalibrateFeederV1Async();
+                    if(sessionOnly) await CalibratePickupAsync(sessionOnly:true,tapePrepared:true);
+                    else await CalibrateFeederV1Async(tapePrepared:true);
                 }
                 else
                     PlacementStatus+=" Calibration requires the original feeder and unlocked settings.";
             }
         }
 
-        private async Task CalibratePickupAsync(bool saveVerified=false,bool sessionOnly=false)
+        private async Task PrepareTapeForObservationAsync(IMachine machine,AutoFeeder feeder,Action Check)
+        {
+            var slot=feeder.Slot;
+            var id=feeder.FeederId;
+            // Finish tape positioning in the normal feed direction before
+            // measuring either tape geometry or the pocket. This is a
+            // commissioning take-up distance, not a measured backlash.
+            const double takeUpMm=3.0;
+            if(ManualSourceLocked)
+                throw new InvalidOperationException("Return the manual test part before positioning tape.");
+            machine.SendSafeMoveHeight();
+            await PlacementIdleAsync(machine,feeder);
+            Check();
+            if(!PhotonFeederViewModel.IsInitialized((byte)slot,id))
+            {
+                PlacementStatus=$"Initializing slot {slot} for tape take-up.";
+                var initialized=await PhotonFeederViewModel.InitializeFeederAsync((byte)slot,id);
+                if(!initialized.Successful) throw new InvalidOperationException(initialized.ErrorMessage);
+            }
+            await WaitGeometryIdleAsync(machine,feeder);
+            Check();
+            PlacementStatus=$"Slot {slot}: retracting {takeUpMm:F1} mm to take up feed slack.";
+            var retracted=await PhotonFeederViewModel.RetractFeed((byte)slot,takeUpMm,id);
+            if(!retracted.Successful) throw new InvalidOperationException("Tape retract failed: "+retracted.ErrorMessage);
+            await WaitGeometryIdleAsync(machine,feeder);
+            Check();
+            PlacementStatus=$"Slot {slot}: advancing {takeUpMm:F1} mm to establish forward tension.";
+            var advanced=await PhotonFeederViewModel.AdvanceFeed((byte)slot,takeUpMm,id);
+            if(!advanced.Successful) throw new InvalidOperationException("Tape advance failed after retract: "+advanced.ErrorMessage);
+            await WaitGeometryIdleAsync(machine,feeder);
+            Check();
+        }
+
+        private async Task CalibratePickupAsync(bool saveVerified=false,bool sessionOnly=false,bool tapePrepared=false)
         {
             if (!CanNavigateGeometry() || UseCalculatedGeometry || HasPlacementCandidate) return;
             var machine=Machine;
@@ -851,34 +888,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 machine.TopLightOn=false;
                 await PlacementIdleAsync(machine,feeder);
                 Check();
-                // Finish tape positioning in the normal feed direction before
-                // measuring either tape geometry or the pocket. This is a
-                // commissioning take-up distance, not a measured backlash.
-                const double takeUpMm=3.0;
-                if(ManualSourceLocked)
-                    throw new InvalidOperationException("Return the manual test part before calibrating tape.");
-                machine.SendSafeMoveHeight();
-                await PlacementIdleAsync(machine,feeder);
-                Check();
-                if(!PhotonFeederViewModel.IsInitialized((byte)slot,id))
-                {
-                    PlacementStatus=$"Initializing slot {slot} for calibration.";
-                    var initialized=await PhotonFeederViewModel.InitializeFeederAsync((byte)slot,id);
-                    if(!initialized.Successful) throw new InvalidOperationException(initialized.ErrorMessage);
-                }
-                await WaitGeometryIdleAsync(machine,feeder);
-                Check();
                 _sessionTapeCalibration=null;
-                PlacementStatus=$"Slot {slot}: retracting {takeUpMm:F1} mm to take up feed slack.";
-                var retracted=await PhotonFeederViewModel.RetractFeed((byte)slot,takeUpMm,id);
-                if(!retracted.Successful) throw new InvalidOperationException("Tape retract failed: "+retracted.ErrorMessage);
-                await WaitGeometryIdleAsync(machine,feeder);
-                Check();
-                PlacementStatus=$"Slot {slot}: advancing {takeUpMm:F1} mm to establish forward tension.";
-                var advanced=await PhotonFeederViewModel.AdvanceFeed((byte)slot,takeUpMm,id);
-                if(!advanced.Successful) throw new InvalidOperationException("Tape advance failed after retract: "+advanced.ErrorMessage);
-                await WaitGeometryIdleAsync(machine,feeder);
-                Check();
+                if(!tapePrepared) await PrepareTapeForObservationAsync(machine,feeder,Check);
 
                 // Profile changes revoke the light lease. Each optical stage
                 // owns one acquisition; no intermediate timed preview is needed.
