@@ -34,8 +34,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private double _manualAngle;
         private string _manualStatus = "Select a known test pocket.";
         private string _manualVacuum = "Not checked";
+        private bool _manualInspectionCameraActive;
 
         public bool ManualBusy => _manualBusy;
+        public bool ManualInspectionCameraActive
+        {
+            get => _manualInspectionCameraActive;
+            private set => Set(ref _manualInspectionCameraActive, value);
+        }
         public bool ManualSourceHeld => _manualPickup != null;
         public bool ManualSourceLocked => ManualBusy || ManualSourceHeld;
         public virtual bool ManualHasPocketIndex => false;
@@ -49,8 +55,22 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public double ManualAngle { get => _manualAngle; set => Set(ref _manualAngle, value); }
         public string ManualStatus { get => _manualStatus; private set => Set(ref _manualStatus, value); }
         public string ManualVacuum { get => _manualVacuum; private set => Set(ref _manualVacuum, value); }
-        public string ManualHead => _manualPickup?.Head?.Name ?? Machine?.CurrentMachineToolHead?.Name ?? "Position camera";
-        public string ManualNozzle => _manualPickup?.Head?.CurrentNozzle?.Text ?? Machine?.CurrentMachineToolHead?.CurrentNozzle?.Text ?? "-";
+        public string ManualHead => _manualPickup?.Head?.Name ??
+            (CurrentComponentPackage != null ? FindCompatibleHead()?.Name ?? "No compatible head" :
+                Machine?.CurrentMachineToolHead?.Name ?? "Position camera");
+        public string ManualNozzle => _manualPickup?.Head?.CurrentNozzle?.Text ??
+            (CurrentComponentPackage != null ? FindCompatibleHead()?.CurrentNozzle?.Text ?? "No compatible nozzle" :
+                Machine?.CurrentMachineToolHead?.CurrentNozzle?.Text ?? "-");
+        public string ManualPickHeight
+        {
+            get
+            {
+                if (_manualPickup != null) return $"{_manualPickup.Height:0.###} mm";
+                if (CurrentComponentPackage == null) return "Not configured";
+                var height = ResolvePickHeight(FindCompatibleHead());
+                return height.HasValue ? $"{height.Value:0.###} mm" : "Not configured";
+            }
+        }
 
         public RelayCommand ManualGoCommand { get; private set; }
         public RelayCommand ManualPickCommand { get; private set; }
@@ -82,6 +102,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 ManualAngle = 0;
                 ManualStatus = "Ready for an explicit pickup. No feeder advance.";
                 ManualVacuum = "Not checked";
+                ManualInspectionCameraActive = false;
                 _feederOffset = new Point2D<double>();
             }
             NotifyManualChanged();
@@ -94,6 +115,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             RaisePropertyChanged(nameof(ManualSourceLocked));
             RaisePropertyChanged(nameof(ManualHead));
             RaisePropertyChanged(nameof(ManualNozzle));
+            RaisePropertyChanged(nameof(ManualPickHeight));
             RaisePropertyChanged(nameof(ManualSourceDescription));
             RaiseCanExecuteChanged();
         }
@@ -127,9 +149,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private MachineToolHead FindCompatibleHead()
         {
             var requiredNozzle = CurrentComponentPackage?.NozzleTip;
+            var toolHeads = MachineConfiguration?.ToolHeads;
+            if (toolHeads == null) return null;
             return EntityHeader.IsNullOrEmpty(requiredNozzle)
-                ? MachineConfiguration.ToolHeads.FirstOrDefault()
-                : MachineConfiguration.ToolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == requiredNozzle.Id);
+                ? toolHeads.FirstOrDefault()
+                : toolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == requiredNozzle.Id);
         }
 
         private double? ResolvePickHeight(MachineToolHead head)
@@ -198,7 +222,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (!source.Successful) return InvokeResult.FromError(source.ErrorMessage);
             await Machine.MoveToCameraAsync();
             if (Machine.CurrentMachineToolHead != null) return InvokeResult.FromError("Could not select position camera.");
-            return await MoveToPocketCoreAsync(source.Result.Target);
+            var result = await MoveToPocketCoreAsync(source.Result.Target);
+            if (result.Successful) ManualInspectionCameraActive = false;
+            return result;
         });
 
         public Task<InvokeResult> ManualPickAsync() => RunManualAsync("Pick", CanStartManual, async () =>
@@ -220,8 +246,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return result;
         });
 
-        public Task<InvokeResult> ManualInspectAsync() => RunManualAsync("Move to bottom camera", CanUseHeldPart,
-            InspectCurrentPartAsync);
+        public Task<InvokeResult> ManualInspectAsync() => RunManualAsync("Move to bottom camera", CanUseHeldPart, async () =>
+        {
+            var result = await InspectCurrentPartAsync();
+            if (result.Successful) ManualInspectionCameraActive = true;
+            return result;
+        });
 
         public Task<InvokeResult> ManualRotateAsync() => RunManualAsync("Rotate", 
             () => CanUseHeldPart() && _pickStates == PickStates.Inspecting, async () =>
@@ -231,8 +261,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return await Machine.SpinUntilIdleAsync();
         });
 
-        public Task<InvokeResult> ManualReturnAsync() => RunManualAsync("Return to source pocket", CanUseHeldPart,
-            () => RecycleCoreAsync(_manualPickup));
+        public Task<InvokeResult> ManualReturnAsync() => RunManualAsync("Return to source pocket", CanUseHeldPart, async () =>
+        {
+            var result = await RecycleCoreAsync(_manualPickup);
+            if (result.Successful) ManualInspectionCameraActive = false;
+            return result;
+        });
 
         public Task<InvokeResult> ManualConfirmReleaseAsync() => RunManualAsync("Confirm release", CanConfirmRelease, async () =>
         {
