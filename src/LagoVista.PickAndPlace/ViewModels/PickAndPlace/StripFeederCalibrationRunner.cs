@@ -383,7 +383,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (!target.Successful || target.Result == null)
                 return Block(target.ErrorMessage ?? "Could not calculate the feeder origin.");
 
-            var point = target.Result;
+            // A repeat run must return to the last verified physical origin.
+            // First-time feeders have a zero OriginOffset, so this naturally
+            // falls back to the calculated mounting position. Keep the nominal
+            // calculated origin separately for measuring the next offset.
+            var calculatedPoint = target.Result;
+            var point = FeederOriginCalibrationMath.ResolveApproachOrigin(
+                calculatedPoint, _feeder.OriginOffset);
             var workArea = _machine.Settings.WorkAreaSize;
             if (point.X < 0 || point.Y < 0 || point.X > workArea.X || point.Y > workArea.Y)
                 return Block("Calculated origin is outside the configured work area. No move was sent.");
@@ -405,9 +411,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (!ReadyForAction(true, false, out reason))
                 return Block(reason);
 
-            _calculatedOrigin = new Point2D<double>(point.X, point.Y);
+            _calculatedOrigin = new Point2D<double>(
+                calculatedPoint.X, calculatedPoint.Y);
 
-            StatusText = $"Moving to calculated origin X={point.X:F2}, Y={point.Y:F2} mm; saved OriginOffset is ignored.";
+            var hasSavedOffset = _feeder.OriginOffset != null &&
+                (Math.Abs(_feeder.OriginOffset.X) > 0.0001 ||
+                 Math.Abs(_feeder.OriginOffset.Y) > 0.0001);
+            StatusText = hasSavedOffset
+                ? $"Moving to saved calibrated feeder origin X={point.X:F2}, Y={point.Y:F2} mm."
+                : $"Moving to calculated feeder origin X={point.X:F2}, Y={point.Y:F2} mm.";
             Signal();
             token.ThrowIfCancellationRequested();
 
