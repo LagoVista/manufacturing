@@ -30,6 +30,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private readonly ConcurrentDictionary<byte, string> _initialized = new ConcurrentDictionary<byte, string>();
         private readonly ConcurrentDictionary<byte, bool> _uncertain = new ConcurrentDictionary<byte, bool>();
         private int _busy, _generation;
+        private readonly SemaphoreSlim _discoveryGate = new SemaphoreSlim(1, 1);
+        private CancellationTokenSource _startupDiscoveryCancellation;
+        private int _startupDiscoveryGeneration = -1;
         private bool _armed;
         private string _distanceText = "";
         private readonly ConcurrentDictionary<byte, string> _discoveryStatus = new ConcurrentDictionary<byte, string>();
@@ -40,8 +43,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public string GetDiscoveryStatus(byte slot) => _discoveryStatus.TryGetValue(slot, out var status) ? status : "Not scanned; communication unknown.";
         // Transport traffic (including periodic polling) is not an operator mode transition.
         // Keep presentation stable; recheck the actual queue immediately before an operator request.
-        private bool IsManualSession() => Machine != null && Machine.Connected && !Machine.IsLocating && Machine.Mode == OperatingMode.Manual;
-        private bool IsManualIdle() => IsManualSession() && !Machine.Busy && Machine.ToSendQueueCount == 0 && Machine.UnacknowledgedBytesSent == 0;
+        private bool IsManualSession(IMachine machine) => machine != null && machine.Connected &&
+            !machine.IsLocating && machine.Mode == OperatingMode.Manual;
+        private bool IsManualSession() => IsManualSession(Machine);
+        private bool IsManualIdle(IMachine machine) => IsManualSession(machine) && !machine.Busy &&
+            machine.ToSendQueueCount == 0 && machine.UnacknowledgedBytesSent == 0;
+        private bool IsManualIdle() => IsManualIdle(Machine);
         private bool CanDispatchManualRequest()
         {
             if (IsManualIdle()) return true;
@@ -124,9 +131,49 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public bool IsInitialized(byte slot, string id) => !_uncertain.ContainsKey(slot) &&
             _initialized.TryGetValue(slot, out var known) && string.Equals(id, known, StringComparison.OrdinalIgnoreCase);
 
-        protected override void OnMachineDisconnected()
+        private IMachine _observedMachine;
+        private void ObserveMachine(IMachine machine)
+        {
+            if (_observedMachine != null)
+            {
+                _observedMachine.PropertyChanged -= FeederMachinePropertyChanged;
+                _observedMachine.MachineConnected -= FeederMachineConnected;
+                _observedMachine.MachineDisconnected -= FeederMachineDisconnected;
+            }
+
+            _observedMachine = machine;
+            if (machine != null)
+            {
+                machine.PropertyChanged += FeederMachinePropertyChanged;
+                machine.MachineConnected += FeederMachineConnected;
+                machine.MachineDisconnected += FeederMachineDisconnected;
+                if (machine.Connected) StartStartupDiscovery(machine);
+            }
+        }
+
+        private void FeederMachineConnected(object sender, EventArgs e)
+        {
+            if (sender is IMachine machine && ReferenceEquals(machine, Machine))
+                StartStartupDiscovery(machine);
+        }
+
+        private void FeederMachineDisconnected(object sender, EventArgs e)
+        {
+            if (sender is IMachine machine && ReferenceEquals(machine, Machine))
+                ResetFeederSession();
+        }
+
+        private void ResetFeederSession()
         {
             Interlocked.Increment(ref _generation);
+            Interlocked.Exchange(ref _startupDiscoveryGeneration, -1);
+            var cancellation = Interlocked.Exchange(ref _startupDiscoveryCancellation, null);
+            if (cancellation != null)
+            {
+                cancellation.Cancel();
+                cancellation.Dispose();
+            }
+
             _initialized.Clear();
             _discoveryStatus.Clear();
             DispatcherServices.Invoke(() =>
@@ -136,14 +183,78 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 DiscoveredFeeders.Clear();
                 Status = "Disconnected; feeder state unknown.";
             });
-            base.OnMachineDisconnected();
         }
-        private IMachine _observedMachine;
-        private void ObserveMachine(IMachine machine)
+
+        private static bool SupportsPhotonDiscovery(IMachine machine) =>
+            machine?.IsPnPMachine == true &&
+            machine.Settings?.FirmwareType != FirmwareTypes.SimulatedMachine;
+
+        private void StartStartupDiscovery(IMachine machine)
         {
-            if (_observedMachine != null) _observedMachine.PropertyChanged -= FeederMachinePropertyChanged;
-            _observedMachine = machine;
-            if (machine != null) machine.PropertyChanged += FeederMachinePropertyChanged;
+            if (!SupportsPhotonDiscovery(machine)) return;
+
+            var generation = Volatile.Read(ref _generation);
+            if (Interlocked.CompareExchange(ref _startupDiscoveryGeneration, generation, -1) != -1)
+                return;
+
+            var cancellation = new CancellationTokenSource();
+            var previous = Interlocked.Exchange(ref _startupDiscoveryCancellation, cancellation);
+            previous?.Cancel();
+            previous?.Dispose();
+            _ = RunStartupDiscoveryAsync(machine, generation, cancellation);
+        }
+
+        private async Task RunStartupDiscoveryAsync(IMachine machine, int generation,
+            CancellationTokenSource cancellation)
+        {
+            var token = cancellation.Token;
+            try
+            {
+                Status = "Waiting for both cameras before automatic feeder discovery.";
+                var cameraWait = Stopwatch.StartNew();
+                while (!token.IsCancellationRequested && Connected(machine, generation) &&
+                    machine.Mode == OperatingMode.Manual)
+                {
+                    if (machine.PositionImageCaptureService?.IsCapturing == true &&
+                        machine.PartInspectionCaptureService?.IsCapturing == true)
+                        break;
+
+                    if (cameraWait.Elapsed >= TimeSpan.FromSeconds(45))
+                    {
+                        Status = "Automatic feeder discovery skipped: both cameras did not become ready within 45 seconds.";
+                        return;
+                    }
+
+                    await Task.Delay(200, token);
+                }
+
+                if (token.IsCancellationRequested || !Connected(machine, generation))
+                    return;
+
+                if (machine.Mode != OperatingMode.Manual)
+                {
+                    Status = "Automatic feeder discovery stopped: machine is no longer in Manual mode.";
+                    return;
+                }
+
+                Status = "Cameras ready; automatic feeder discovery will run between machine operations.";
+                await DiscoverCoreAsync(machine, generation, token, waitForExistingScan: true);
+            }
+            catch (OperationCanceledException)
+            {
+                // Disconnect or machine replacement cancels startup discovery.
+            }
+            catch (Exception ex)
+            {
+                Status = "Automatic feeder discovery failed: " + ex.Message;
+            }
+            finally
+            {
+                if (ReferenceEquals(
+                    Interlocked.CompareExchange(ref _startupDiscoveryCancellation, null, cancellation),
+                    cancellation))
+                    cancellation.Dispose();
+            }
         }
         private void FeederMachinePropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
@@ -157,15 +268,16 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
         protected override void MachineChanged(IMachine machine)
         {
+            ResetFeederSession();
             ObserveMachine(machine);
-            OnMachineDisconnected();
             base.MachineChanged(machine);
         }
 
         private bool Connected(IMachine machine, int generation) => machine != null && machine.Connected &&
             ReferenceEquals(machine, MachineRepo.CurrentMachine) && generation == Volatile.Read(ref _generation);
 
-        private async Task<InvokeResult> OnBusAsync(string description, Func<IMachine, int, Task<InvokeResult>> action)
+        private async Task<InvokeResult> OnBusAsync(string description,
+            Func<IMachine, int, Task<InvokeResult>> action, bool requireIdle = false)
         {
             if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
                 return InvokeResult.FromError("Photon bus busy; no command sent.");
@@ -173,11 +285,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 var machine = MachineRepo.CurrentMachine;
                 var generation = Volatile.Read(ref _generation);
+                if (!Connected(machine, generation))
+                    return InvokeResult.FromError("Machine disconnected.");
+                if (requireIdle && !IsManualIdle(machine))
+                    return InvokeResult.FromError("Machine busy; no feeder command sent.");
+
                 Status = description + " — pending";
                 RaisePropertyChanged(nameof(IsBusBusy));
                 RaiseCanExecuteChanged();
-                var result = Connected(machine, generation) ? await action(machine, generation) :
-                    InvokeResult.FromError("Machine disconnected.");
+                var result = await action(machine, generation);
                 if (description != "Discovery" || !result.Successful)
                     Status = description + (result.Successful ? " — confirmed" : " — " + result.ErrorMessage);
                 return result;
@@ -252,35 +368,139 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public async void Discover()
         {
             if (!IsManualSession() || IsBusBusy || !CanDispatchManualRequest()) return;
-            var count = SlotsToSearch;
-            if (count == 0 || count == 255) { Status = "Search 1–254 slots."; return; }
-            await OnBusAsync("Discovery", async (machine, generation) =>
+
+            var result = await DiscoverCoreAsync(MachineRepo.CurrentMachine,
+                Volatile.Read(ref _generation), CancellationToken.None, waitForExistingScan: false);
+            if (!result.Successful && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+                Status = result.ErrorMessage;
+        }
+
+        private async Task<InvokeResult> DiscoverCoreAsync(IMachine machine, int generation,
+            CancellationToken cancellation, bool waitForExistingScan)
+        {
+            if (waitForExistingScan)
+                await _discoveryGate.WaitAsync(cancellation);
+            else if (!await _discoveryGate.WaitAsync(0))
+                return InvokeResult.FromError("Feeder discovery is already running.");
+
+            try
             {
+                var count = SlotsToSearch;
+                if (count == 0 || count == 255)
+                {
+                    Status = "Search 1–254 slots.";
+                    return InvokeResult.FromError(Status);
+                }
+
+                if (!Connected(machine, generation) || machine.Mode != OperatingMode.Manual)
+                    return InvokeResult.FromError("Machine disconnected or no longer in manual mode; discovery incomplete.");
+
                 ManualTestArmed = false;
                 SelectedPhotonFeeder = null;
                 DiscoveredFeeders.Clear();
                 _discoveryStatus.Clear();
                 SlotSearchIndex = 0;
+
                 int missing = 0, errors = 0;
                 for (int i = 1; i <= count; i++)
                 {
-                    if (!Connected(machine, generation) || machine.Mode != OperatingMode.Manual || machine.IsLocating) return InvokeResult.FromError("Machine disconnected or no longer in manual mode; discovery incomplete.");
+                    cancellation.ThrowIfCancellationRequested();
+                    if (!Connected(machine, generation) || machine.Mode != OperatingMode.Manual)
+                        return InvokeResult.FromError("Machine disconnected or no longer in manual mode; discovery incomplete.");
+
                     var slot = (byte)i;
                     SlotSearchIndex = slot;
-                    try
+
+                    while (true)
                     {
-                        var id = await ReadIdAsync(machine, generation, slot);
-                        if (_initialized.TryGetValue(slot, out var known) && !string.Equals(id, known, StringComparison.OrdinalIgnoreCase))
+                        cancellation.ThrowIfCancellationRequested();
+                        if (!Connected(machine, generation) || machine.Mode != OperatingMode.Manual)
+                            return InvokeResult.FromError("Machine disconnected or no longer in manual mode; discovery incomplete.");
+
+                        if (IsBusBusy || !IsManualIdle(machine))
+                        {
+                            Status = $"Discovery waiting for machine idle — slot {slot} of {count}.";
+                            await Task.Delay(150, cancellation);
+                            continue;
+                        }
+
+                        string id = null;
+                        Exception slotError = null;
+                        var result = await OnBusAsync($"Discovery slot {slot}", async (currentMachine, currentGeneration) =>
+                        {
+                            if (!IsManualIdle(currentMachine))
+                                return InvokeResult.FromError("Machine busy; no feeder command sent.");
+
+                            try
+                            {
+                                id = await ReadIdAsync(currentMachine, currentGeneration, slot);
+                                return InvokeResult.Success;
+                            }
+                            catch (Exception ex)
+                            {
+                                slotError = ex;
+                                return InvokeResult.FromError(ex.Message);
+                            }
+                        }, requireIdle: true);
+
+                        if (!result.Successful && slotError == null &&
+                            (result.ErrorMessage == "Photon bus busy; no command sent." ||
+                             result.ErrorMessage == "Machine busy; no feeder command sent."))
+                        {
+                            await Task.Delay(150, cancellation);
+                            continue;
+                        }
+
+                        if (!Connected(machine, generation) || machine.Mode != OperatingMode.Manual)
+                            return InvokeResult.FromError("Machine disconnected or no longer in manual mode; discovery incomplete.");
+
+                        if (slotError is TimeoutException)
+                        {
                             _initialized.TryRemove(slot, out _);
-                        DiscoveredFeeders.Add(new PhotonFeeder { Address = id, Slot = slot });
-                        Status = $"Slot {slot}: found {id}";
+                            missing++;
+                            _discoveryStatus[slot] = "Missing / no response in latest scan";
+                            Status = $"Slot {slot}: no response";
+                        }
+                        else if (slotError != null)
+                        {
+                            _initialized.TryRemove(slot, out _);
+                            errors++;
+                            _discoveryStatus[slot] = "Unknown / communication error: " + slotError.Message;
+                            Status = $"Slot {slot}: {slotError.Message}";
+                        }
+                        else if (!result.Successful)
+                        {
+                            _initialized.TryRemove(slot, out _);
+                            errors++;
+                            _discoveryStatus[slot] = "Unknown / communication error: " + result.ErrorMessage;
+                            Status = $"Slot {slot}: {result.ErrorMessage}";
+                        }
+                        else
+                        {
+                            if (_initialized.TryGetValue(slot, out var known) &&
+                                !string.Equals(id, known, StringComparison.OrdinalIgnoreCase))
+                                _initialized.TryRemove(slot, out _);
+
+                            DispatcherServices.Invoke(() =>
+                                DiscoveredFeeders.Add(new PhotonFeeder { Address = id, Slot = slot }));
+                            Status = $"Slot {slot}: found {id}";
+                        }
+
+                        break;
                     }
-                    catch (TimeoutException) { _initialized.TryRemove(slot, out _); missing++; _discoveryStatus[slot] = "Missing / no response in latest scan"; Status = $"Slot {slot}: no response"; }
-                    catch (Exception ex) { _initialized.TryRemove(slot, out _); errors++; _discoveryStatus[slot] = "Unknown / communication error: " + ex.Message; Status = $"Slot {slot}: {ex.Message}"; }
                 }
+
                 Status = $"Scan complete: {DiscoveredFeeders.Count} found, {missing} no response, {errors} errors. No response is not proof of absence.";
                 return errors == 0 ? InvokeResult.Success : InvokeResult.FromError(Status);
-            });
+            }
+            catch (OperationCanceledException)
+            {
+                return InvokeResult.FromError("Feeder discovery cancelled.");
+            }
+            finally
+            {
+                _discoveryGate.Release();
+            }
         }
 
         public Task<InvokeResult> VerifyFeederIdentityAsync(byte slot, string id)
