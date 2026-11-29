@@ -210,6 +210,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var token = cancellation.Token;
             try
             {
+                await Task.Yield();
                 Status = "Waiting for both cameras before automatic feeder discovery.";
                 var cameraWait = Stopwatch.StartNew();
                 while (!token.IsCancellationRequested && Connected(machine, generation) &&
