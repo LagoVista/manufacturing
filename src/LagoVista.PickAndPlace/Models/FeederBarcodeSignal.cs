@@ -71,6 +71,47 @@ namespace LagoVista.PickAndPlace.Models
         public static readonly double[] DataBarUnits = { 1.0, 1.5, 2.0, 2.5 };
 
         /// <summary>
+        /// Build a per-pixel majority sample from an odd number of fresh frames
+        /// captured without moving the camera. This is the same binary temporal
+        /// median used by the live preview, but has no display-hold behavior.
+        /// </summary>
+        public static byte[] CreateTemporalMedian(
+            IReadOnlyList<byte[]> signals, byte whiteThreshold = 128)
+        {
+            if (signals == null)
+                throw new ArgumentNullException(nameof(signals));
+            if (signals.Count < 3 || signals.Count % 2 == 0)
+                throw new ArgumentException(
+                    "Temporal median requires an odd number of at least three frames.",
+                    nameof(signals));
+
+            var length = signals[0]?.Length ?? 0;
+            if (length < 20)
+                throw new ArgumentException("Barcode frames must contain a complete signal.", nameof(signals));
+            for (var frame = 0; frame < signals.Count; frame++)
+            {
+                if (signals[frame] == null || signals[frame].Length != length)
+                    throw new ArgumentException(
+                        "All barcode frames in a temporal sample must have the same length.",
+                        nameof(signals));
+            }
+
+            var result = new byte[length];
+            var majority = signals.Count / 2;
+            for (var pixel = 0; pixel < length; pixel++)
+            {
+                var brightCount = 0;
+                for (var frame = 0; frame < signals.Count; frame++)
+                    if (signals[frame][pixel] >= whiteThreshold)
+                        brightCount++;
+
+                result[pixel] = brightCount > majority ? (byte)255 : (byte)0;
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Classify a partially observed 11-bar marker only if the beginning
         /// is actually in the image. The first bounded bar must be approximately
         /// the expected 5x start, near the beginning of the frame, and followed
