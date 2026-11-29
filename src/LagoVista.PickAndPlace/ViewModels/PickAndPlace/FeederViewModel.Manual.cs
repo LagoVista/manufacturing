@@ -32,7 +32,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private bool _manualBusy;
         private int _manualPocketIndex = 1;
         private double _manualAngle;
-        private string _manualStatus = "Select a known test pocket.";
+        private string _manualStatus = "Ready for an explicit pickup. No feeder advance.";
         private string _manualVacuum = "Not checked";
         private bool _manualInspectionCameraActive;
 
