@@ -74,6 +74,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             InitializeFeederCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(null), CanTestConfigured);
             AdvanceFeedCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(true), CanMoveConfigured);
             RetractFeedCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(false), CanMoveConfigured);
+            ForwardPocketCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(true, onePocket:true), CanMovePocket);
+            BackPocketCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(false, onePocket:true), CanMovePocket);
 
             AddCommand = CreateCommand(Add, () => MachineRepo.HasValidMachine && SelectedTemplateId.HasValidId() && CurrentPhotonFeeder != null);
             SaveCommand = CreateCommand(Save, () => Current != null && !_placementRunning && !_saving);
@@ -451,7 +453,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (Machine.Mode != OperatingMode.Manual) return "Switch the machine to Manual.";
                 if (Machine.LeftVacuumPump || Machine.RightVacuumPump) return "Switch vacuum off.";
                 if (PlacementBusy || PhotonFeederViewModel.IsBusBusy || Machine.IsLocating) return "Operation in progress.";
-                return "Select a Go To target. Navigation waits for machine idle; no feeder communication required.";
+                return "Machine geometry ready. Select Calibrate or Validate. Manual feed requires a discovered, initialized feeder.";
             }
         }
 
@@ -1551,24 +1553,65 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             PhotonFeederViewModel.DiscoveredFeeders.Any(f => f.Slot == Current.Slot && string.Equals(f.Address, Current.FeederId, StringComparison.OrdinalIgnoreCase));
         private bool CanMoveConfigured() => CanTestConfigured() && PhotonFeederViewModel.IsInitialized((byte)Current.Slot, Current.FeederId) &&
             LagoVista.PickAndPlace.LumenSupport.PhotonProtocolHandler.TryEncodeDistance(PhotonFeederViewModel.ManualDistance, out _);
-        private async Task TestConfiguredAsync(bool? forward)
+        public RelayCommand ForwardPocketCommand { get; }
+        public RelayCommand BackPocketCommand { get; }
+
+        private bool TryPocketPitch(out double pitch)
         {
-            if (forward.HasValue ? !CanMoveConfigured() : !CanTestConfigured()) return;
+            pitch=0;
+            if (!ValidCurrent || CurrentComponentPackage?.TapePitch==null ||
+                CurrentComponent?.Id!=Current.Component?.Id || Current.Component==null) return false;
+            pitch=CurrentComponentPackage.TapePitch.ToDouble();
+            return BoardRigidTransform.Finite(pitch) && pitch>0 &&
+                LagoVista.PickAndPlace.LumenSupport.PhotonProtocolHandler.TryEncodeDistance(pitch,out _);
+        }
+
+        private bool CanMovePocket() => CanTestConfigured() &&
+            PhotonFeederViewModel.IsInitialized((byte)Current.Slot,Current.FeederId) &&
+            TryPocketPitch(out _);
+
+        private async Task TestConfiguredAsync(bool? forward,bool onePocket=false)
+        {
+            if (forward.HasValue ? !(onePocket?CanMovePocket():CanMoveConfigured()) : !CanTestConfigured()) return;
             if (Machine.Busy || Machine.ToSendQueueCount != 0 || Machine.UnacknowledgedBytesSent != 0)
             {
                 PhotonFeederViewModel.Status = "Machine is busy. No feeder command sent; try again when idle.";
                 return;
             }
             var feeder = Current;
-            ClearPickupProposal();
+            var machine = Machine;
             var distance = PhotonFeederViewModel.ManualDistance;
-            var result = !forward.HasValue ? await PhotonFeederViewModel.InitializeFeederAsync((byte)feeder.Slot, feeder.FeederId) :
-                forward.Value ? await PhotonFeederViewModel.AdvanceFeed((byte)feeder.Slot, distance, feeder.FeederId) :
-                await PhotonFeederViewModel.RetractFeed((byte)feeder.Slot, distance, feeder.FeederId);
-            if (!result.Successful)
+            if(onePocket && !TryPocketPitch(out distance)) return;
+            _placementRunning=true;
+            ClearPickupProposal();
+            _verifiedAppearance=null;
+            _verifiedPresence=PocketPresenceDecision.Ambiguous;
+            _verifiedPresenceContext=null;
+            RaiseCanExecuteChanged();
+            try
             {
-                ConfiguredTestArmed = false;
-                PhotonFeederViewModel.Status = result.ErrorMessage;
+                if(onePocket) RequirePlacementMachine(machine,feeder);
+                if(machine.Busy || machine.ToSendQueueCount!=0 || machine.UnacknowledgedBytesSent!=0)
+                    throw new InvalidOperationException("Machine became busy before feeder movement.");
+                var action=!forward.HasValue?"Initialize":forward.Value?"Forward":"Back";
+                PlacementStatus=$"Slot {feeder.Slot}: {action}"+(forward.HasValue?$" {distance:F2} mm":"")+"...";
+                var result = !forward.HasValue ? await PhotonFeederViewModel.InitializeFeederAsync((byte)feeder.Slot, feeder.FeederId) :
+                    forward.Value ? await PhotonFeederViewModel.AdvanceFeed((byte)feeder.Slot, distance, feeder.FeederId) :
+                    await PhotonFeederViewModel.RetractFeed((byte)feeder.Slot, distance, feeder.FeederId);
+                if (!result.Successful)
+                    throw new InvalidOperationException(result.ErrorMessage);
+                PlacementStatus=$"Slot {feeder.Slot}: {action} confirmed"+(forward.HasValue?$" ({distance:F2} mm)":"")+". Validate feeder before pickup.";
+            }
+            catch(Exception ex)
+            {
+                ConfiguredTestArmed=false;
+                PhotonFeederViewModel.Status=ex.Message;
+                PlacementStatus="Feeder operation stopped: "+ex.Message;
+            }
+            finally
+            {
+                _placementRunning=false;
+                RaiseCanExecuteChanged();
             }
         }
         public Task<InvokeResult> InitializeFeederAsync() => !ValidCurrent ? Task.FromResult(InvokeResult.FromError("No valid feeder selected.")) :
