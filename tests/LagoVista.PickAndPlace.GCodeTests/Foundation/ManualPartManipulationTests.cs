@@ -100,7 +100,10 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         {
             _feeder.Pocket = new Point2D<double>(x, y);
             _feeder.ManualPocketIndex = 2;
+            Assert.That(_feeder.ManualHead, Is.EqualTo("Left head"));
+            Assert.That(_feeder.ManualPickHeight, Is.EqualTo("5 mm"));
             Assert.That((await _feeder.ManualGoAsync()).Successful, Is.True);
+            Assert.That(_feeder.ManualInspectionCameraActive, Is.False);
             Assert.That((await _feeder.ManualPickAsync()).Successful, Is.True);
             var pickup = _commands[_commands.Count - 1];
             Assert.That(_feeder.ManualSourceHeld, Is.True);
@@ -110,9 +113,11 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             _feeder.Pocket = new Point2D<double>(300, 300);
             Assert.That((await _feeder.ManualCheckPresentAsync()).Successful, Is.True);
             Assert.That((await _feeder.ManualInspectAsync()).Successful, Is.True);
+            Assert.That(_feeder.ManualInspectionCameraActive, Is.True);
             _feeder.ManualAngle = 90;
             Assert.That((await _feeder.ManualRotateAsync()).Successful, Is.True);
             Assert.That((await _feeder.ManualReturnAsync()).Successful, Is.True);
+            Assert.That(_feeder.ManualInspectionCameraActive, Is.False);
             Assert.That(_commands[_commands.Count - 1], Is.EqualTo(pickup));
             Assert.That(_feeder.ManualSourceHeld, Is.True);
             Assert.That((await _feeder.ManualConfirmReleaseAsync()).Successful, Is.True);
