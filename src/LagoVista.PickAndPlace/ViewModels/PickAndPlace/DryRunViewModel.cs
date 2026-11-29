@@ -5,6 +5,8 @@
 using LagoVista.Client.Core;
 using LagoVista.Core;
 using LagoVista.Core.Commanding;
+using LagoVista.Core.Validation;
+using System.Threading.Tasks;
 using LagoVista.Manufacturing.Models;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.Machine;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
@@ -25,10 +27,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 base(restClient, pcbVM, partInspectionVM, vacuumViewModel, jobVM, stripFeederViewModel, autoFeederViewModel, machineRepo)
         {
             
-            PickPartCommand = CreatedMachineConnectedCommand(PickPart, () => JobVM.CurrentComponent != null);
-            InspectPartCommand = CreatedMachineConnectedCommand(InspectPart, () => JobVM.CurrentComponent != null);
+            PickPartCommand = CreatedMachineConnectedCommand(async () => await PickPart(), () => JobVM.CurrentComponent != null);
+            InspectPartCommand = CreatedMachineConnectedCommand(async () => await InspectPart(), () => JobVM.CurrentComponent != null);
             CenterInspectedPartCommand = CreatedMachineConnectedCommand(CenterInspectedPart, () => JobVM.CurrentComponent != null);
-            RecyclePartCommand = CreatedMachineConnectedCommand(RecyclePart, () => JobVM.CurrentComponent != null);
+            RecyclePartCommand = CreatedMachineConnectedCommand(async () => await RecyclePart(), () => JobVM.CurrentComponent != null);
 
             PlacePartCommand = CreatedMachineConnectedCommand(() => PcbVM.PlacePartOnboardAsync(JobVM.CurrentComponent, JobVM.Placement), () => JobVM.Placement != null);
 
@@ -36,9 +38,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             
             PickPartFromBoardCommand = CreatedMachineConnectedCommand(async () =>
             {
-                await PcbVM.PickPartFromBoardAsync(JobVM.CurrentComponent, JobVM.Placement);
-                CheckPartPresent();
-                InspectPart();
+                var result = await PcbVM.PickPartFromBoardAsync(JobVM.CurrentComponent, JobVM.Placement);
+                if (!result.Successful) { SetActionResult(result); return; }
+                result = await CheckPartPresent();
+                if (result.Successful) await InspectPart();
             }, () => JobVM.Placement != null);
 
             RotatePartCommand = CreatedMachineConnectedCommand(() => JobVM.RotateCurrentPartAsync(JobVM.PartGroup, JobVM.Placement, ActiveFeederViewModel != null, false), () => JobVM.Placement != null);
@@ -48,8 +51,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             ClonePartInTapeVisionProfileCommand = CreateCommand(ClonePartInTapeVisionProfile, () => JobVM.CurrentComponentPackage != null);
             ClonePartOnBoardVisionProfileCommand = CreateCommand(ClonePartOnBoardisionProfile, () => JobVM.CurrentComponentPackage != null);
 
-            CheckPartPresentCommand = CreateCommand(CheckPartPresent, () => JobVM.CurrentComponent != null);
-            CheckNoPartPresentCommand = CreateCommand(CheckNoPartPresent, () => JobVM.CurrentComponent != null);
+            CheckPartPresentCommand = CreateCommand(async () => await CheckPartPresent(), () => JobVM.CurrentComponent != null);
+            CheckNoPartPresentCommand = CreateCommand(async () => await CheckNoPartPresent(), () => JobVM.CurrentComponent != null);
 
             NextPartCommand = CreateCommand(NextPart, () => ActiveFeederViewModel != null);
         }
@@ -73,17 +76,19 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public async void NextPart()
         {
-            await ActiveFeederViewModel.NextPartAsync();
+            var result = await ActiveFeederViewModel.NextPartAsync();
+            if (!result.Successful) { SetActionResult(result); return; }
             var idx = JobVM.PartGroup.Placements.IndexOf(JobVM.Placement);
             if(idx == -1)
             {
                 Machine.AddStatusMessage(StatusMessageTypes.FatalError, "Could not find current placement.");
+                return;
             }
             idx++;
             if(JobVM.PartGroup.Placements.Count > idx)
             {
                 JobVM.Placement = JobVM.PartGroup.Placements[idx];
-                MoveToPartInFeeder();
+                await MoveToPartInFeeder();
             }
             else
             {
@@ -125,43 +130,36 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             JobVM.SaveComponentPackageCommand.Execute(null);
         }
 
-        public async void CheckPartPresent()
+        private void SetActionResult(InvokeResult result)
         {
-            Machine.SetMode(OperatingMode.PlacingParts);
-
-            var result = await VacuumViewModel.CheckPartPresent(JobVM.CurrentComponent, 1000, JobVM.CurrentComponentPackage.PresenseVacuumOverride);
-            if (result.Successful)
-            {
-                LastActionSuccess = true;
-                LastStatus = "Success";
-            }
-            else
-            {
-                LastActionSuccess = false;
-                LastStatus = result.ErrorMessage;
-            }
-
-            Machine.SetMode(OperatingMode.Manual);
+            LastActionSuccess = result.Successful;
+            LastStatus = result.Successful ? "Success" : result.ErrorMessage;
         }
 
-        public async void CheckNoPartPresent()
+        private async Task<InvokeResult> RunDryRunActionAsync(Func<Task<InvokeResult>> action)
         {
+            var previousMode = Machine.Mode;
             Machine.SetMode(OperatingMode.PlacingParts);
-
-            var result = await VacuumViewModel.CheckNoPartPresent(JobVM.CurrentComponent, 1000);
-            if (result.Successful)
+            try
             {
-                LastActionSuccess = true;
-                LastStatus = "Success";
+                var result = await action();
+                SetActionResult(result);
+                return result;
             }
-            else
+            catch (Exception ex)
             {
-                LastActionSuccess = false;
-                LastStatus = result.ErrorMessage;
+                var result = InvokeResult.FromError(ex.Message);
+                SetActionResult(result);
+                return result;
             }
-
-            Machine.SetMode(OperatingMode.Manual);
+            finally { Machine.SetMode(previousMode); }
         }
+
+        public Task<InvokeResult> CheckPartPresent() => RunDryRunActionAsync(
+            () => VacuumViewModel.CheckPartPresent(JobVM.CurrentComponent, 1000, JobVM.CurrentComponentPackage.PresenseVacuumOverride));
+
+        public Task<InvokeResult> CheckNoPartPresent() => RunDryRunActionAsync(
+            () => VacuumViewModel.CheckNoPartPresent(JobVM.CurrentComponent, 1000));
 
         public string _lastStatus;
         public string LastStatus
@@ -177,20 +175,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             set => Set(ref _lastActionSuccess, value);
         }
         
-        public async void PickPart()
+        public Task<InvokeResult> PickPart() => RunDryRunActionAsync(async () =>
         {
-           
-
-            Machine.SetMode(OperatingMode.PlacingParts);
-            
             var result = ResolveFeeder();
-            if (!result.Successful)
-                Machine.AddStatusMessage(Manufacturing.Models.StatusMessageTypes.FatalError, result.ErrorMessage);
-            else
-                await ActiveFeederViewModel.PickPartAsync(JobVM.CurrentComponent);
-
-            Machine.SetMode(OperatingMode.Manual);
-        }
+            return result.Successful ? await ActiveFeederViewModel.PickPartAsync(JobVM.CurrentComponent) : result;
+        });
 
         public async void CenterInspectedPart()
         {
@@ -202,24 +191,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
-        public void InspectPart()
-        {
-            Machine.SetMode(OperatingMode.PlacingParts);
+        public Task<InvokeResult> InspectPart() => RunDryRunActionAsync(
+            () => PartInspectionVM.InspectAsync(JobVM.CurrentComponent));
 
-            PartInspectionVM.InspectAsync(JobVM.CurrentComponent);
-
-            Machine.SetMode(OperatingMode.Manual);
-        }
-
-        public void RecyclePart()
+        public Task<InvokeResult> RecyclePart() => RunDryRunActionAsync(async () =>
         {
             var result = ResolveFeeder();
-            if (!result.Successful)
-                Machine.AddStatusMessage(Manufacturing.Models.StatusMessageTypes.FatalError, result.ErrorMessage);
-            else
-                ActiveFeederViewModel.RecyclePartAsync(JobVM.CurrentComponent);
-        }
-        
+            return result.Successful ? await ActiveFeederViewModel.RecyclePartAsync(JobVM.CurrentComponent) : result;
+        });
+
         public RelayCommand PickPartCommand { get; }
         public RelayCommand InspectPartCommand { get; }
         public RelayCommand RecyclePartCommand { get; }

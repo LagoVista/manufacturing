@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 {
@@ -34,7 +35,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             GoToPartOnBoardCommand = CreatedMachineConnectedCommand(() => PcbVM.GoToPartOnBoardAsync(JobVM.PartGroup, JobVM.Placement), () => JobVM.Placement != null);
 
-            MoveToPartInFeederCommand = CreatedMachineConnectedCommand(MoveToPartInFeeder, () => JobVM.CurrentComponent != null);
+            MoveToPartInFeederCommand = CreatedMachineConnectedCommand(async () => await MoveToPartInFeeder(), () => JobVM.CurrentComponent != null);
             PartInspectionVM = partInspectionVM ?? throw new ArgumentException(nameof(partInspectionVM));
             JobVM = jobVM ?? throw new ArgumentNullException(nameof(jobVM));
             PcbVM = pcbVM ?? throw new ArgumentNullException(nameof(pcbVM));
@@ -129,27 +130,29 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
 
 
-        public async void MoveToPartInFeeder()
+        public async Task MoveToPartInFeeder()
         {
             var sw = Stopwatch.StartNew();
             Machine.DebugWriteLine("-----------------------------");
             Machine.DebugWriteLine("[MoveToPartInFeeder] - Start");
 
+            var previousMode = Machine.Mode;
             Machine.SetMode(OperatingMode.PlacingParts);
-
-            var result = ResolveFeeder();
-            Machine.DebugWriteLine($"[MoveToPartInFeeder] - Resolved Feeder {sw.Elapsed.TotalMilliseconds}ms");
-
-            if (!result.Successful)
-                Machine.AddStatusMessage(Manufacturing.Models.StatusMessageTypes.FatalError, result.ErrorMessage);
-            else
+            try
             {
-                await Machine.MoveToCameraAsync();
-                await ActiveFeederViewModel.MoveToPartInFeederAsync(JobVM.CurrentComponent);
+                var result = ResolveFeeder();
+                if (result.Successful)
+                {
+                    await Machine.MoveToCameraAsync();
+                    if (Machine.CurrentMachineToolHead != null)
+                        result = InvokeResult.FromError("Could not select the position camera.");
+                    else
+                        result = await ActiveFeederViewModel.MoveToPartInFeederAsync(JobVM.CurrentComponent);
+                }
+                if (!result.Successful)
+                    Machine.AddStatusMessage(Manufacturing.Models.StatusMessageTypes.FatalError, result.ErrorMessage);
             }
-
-            await Machine.SpinUntilIdleAsync();
-            Machine.SetMode(OperatingMode.Manual);
+            finally { Machine.SetMode(previousMode); }
 
             Machine.DebugWriteLine($"[MoveToPartInFeeder] - End {sw.Elapsed.TotalMilliseconds}ms");
             Machine.DebugWriteLine("-----------------------------");
