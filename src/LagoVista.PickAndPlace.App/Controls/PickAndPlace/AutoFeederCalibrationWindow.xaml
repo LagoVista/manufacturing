@@ -40,10 +40,10 @@
       <Button Content="Discover Feeders" Command="{Binding PhotonFeederViewModel.DiscoverFeedersCommand}" Margin="0,0,0,8">
         <Button.Style><Style TargetType="Button" BasedOn="{StaticResource WorkbenchButton}"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger><DataTrigger Binding="{Binding PhotonFeederViewModel.IsBusBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></Button.Style>
       </Button>
-      <CheckBox Content="Session only (no cloud saves)" IsChecked="{Binding SessionOnlyCalibration, Mode=TwoWay}" Foreground="White" Style="{StaticResource WhenIdle}" Margin="0,0,0,7"/>
+      <CheckBox Content="Session test (pickup only, no saves)" IsChecked="{Binding SessionOnlyCalibration, Mode=TwoWay}" Foreground="White" Style="{StaticResource WhenIdle}" Margin="0,0,0,7"/>
       <TextBlock Text="Template geometry selected. Switch to saved geometry in the full Workbench." Foreground="#FFD37B" TextWrapping="Wrap" Visibility="{Binding UseCalculatedGeometry, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,5"/>
       <TextBlock Text="Unsaved landmark pending. Finish it in the full Workbench." Foreground="#FFD37B" TextWrapping="Wrap" Visibility="{Binding HasPlacementCandidate, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,5"/>
-      <Button Content="Calibrate Feeder" Command="{Binding CalibrateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,5"/>
+      <Button Command="{Binding CalibrateFeederCommand}" Margin="0,0,0,5" ToolTip="Full calibration finds and saves the calculated feeder landmark before locating the tape hole and pickup. Session test skips landmark measurement and saves nothing."><Button.Style><Style TargetType="Button" BasedOn="{StaticResource WorkbenchButton}"><Setter Property="Content" Value="Calibrate Feeder"/><Style.Triggers><DataTrigger Binding="{Binding SessionOnlyCalibration}" Value="True"><Setter Property="Content" Value="Calibrate Pickup (session)"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
       <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,5"/>
       <Border Background="#232F3D" CornerRadius="6" Padding="8" Margin="0,6,0,0">
                           <StackPanel>

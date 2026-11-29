@@ -64,7 +64,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 if(SessionOnlyCalibration) await CalibratePickupAsync(sessionOnly:true);
                 else await CalibrateFeederV1Async();
-            }, () => SessionOnlyCalibration ? CanNavigateGeometry() && !UseCalculatedGeometry && !HasPlacementCandidate : CanCalibratePlacement());
+            }, () => !UseCalculatedGeometry && !HasPlacementCandidate &&
+                (SessionOnlyCalibration ? CanNavigateGeometry() : CanCalibratePlacement()));
             ValidateFeederCommand = CreateCommand(async () => await ValidateFeederV1Async(sessionOnly:SessionOnlyCalibration), () => CanNavigateGeometry() && !UseCalculatedGeometry && !HasPlacementCandidate);
             TeachOccupiedCommand = CreateCommand(async () => await ValidateFeederV1Async(true,SessionOnlyCalibration), () => (SessionOnlyCalibration ? CanNavigateGeometry() : CanCalibratePlacement()) && !UseCalculatedGeometry && !HasPlacementCandidate);
             TeachEmptyCommand = CreateCommand(async () => await ValidateFeederV1Async(false,SessionOnlyCalibration), () => (SessionOnlyCalibration ? CanNavigateGeometry() : CanCalibratePlacement()) && !UseCalculatedGeometry && !HasPlacementCandidate);
@@ -453,7 +454,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (Machine.Mode != OperatingMode.Manual) return "Switch the machine to Manual.";
                 if (Machine.LeftVacuumPump || Machine.RightVacuumPump) return "Switch vacuum off.";
                 if (PlacementBusy || PhotonFeederViewModel.IsBusBusy || Machine.IsLocating) return "Operation in progress.";
-                return "Machine geometry ready. Select Calibrate or Validate. Manual feed requires a discovered, initialized feeder.";
+                if (!SessionOnlyCalibration && Machine.AreSettingsLocked) return "Unlock settings for full calibration and saving; validation remains available.";
+                return SessionOnlyCalibration ? "Session test: pickup calibration only; uses saved landmark. No cloud saves." : "Full calibration starts at the calculated landmark, then tape hole and pickup. Manual feed requires a discovered, initialized feeder.";
             }
         }
 
@@ -566,11 +568,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         // No rail reference changes and no tape movement.
         private async Task CalibrateFeederV1Async()
         {
-            if(!CanCalibratePlacement() || UseCalculatedGeometry) return;
+            if(!CanCalibratePlacement() || UseCalculatedGeometry || HasPlacementCandidate) return;
             var machine=Machine;
             var feeder=Current;
             var clock=System.Diagnostics.Stopwatch.StartNew();
-            await CalibrateFeederPlacementAsync(useNominalApproach:true);
+            await CalibrateFeederPlacementAsync(useNominalApproach:true, previewAfterMeasurement:false);
             if(!ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) || !HasPlacementCandidate) return;
             await SaveCoreAsync(true);
             if(!ReferenceEquals(machine,Machine) || !ReferenceEquals(feeder,Current) ||
@@ -591,7 +593,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 BoardRigidTransform.Distance(feeder.TapeCalibrationFiducialOffset,feeder.FiducialOffset)<0.000001 &&
                 feeder.TapeCalibrationRailRotation==GetRail()?.Rotation?.Value;
 
-        private bool _sessionOnlyCalibration=true;
+        // Cloud models are deployed; full landmark-first calibration is the normal path.
+        private bool _sessionOnlyCalibration=false;
         public bool SessionOnlyCalibration
         {
             get=>_sessionOnlyCalibration;
@@ -1910,7 +1913,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public Task CalibrateFeederPlacementAsync() => CalibrateFeederPlacementAsync(false);
 
-        private async Task CalibrateFeederPlacementAsync(bool useNominalApproach)
+        private async Task CalibrateFeederPlacementAsync(bool useNominalApproach, bool previewAfterMeasurement=true)
         {
             if (!CanCalibratePlacement()) return;
             var machine = Machine;
@@ -2077,6 +2080,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 PlacementStatus = $"SUCCESS: centered landmark at {FormatGeometry(measured)}. Measurement not saved. " +
                     (HasRailReferenceCandidate ? "First slot: choose Save Rail Reference or Save Feeder Offset, not both." : "Save Feeder Offset verifies live identity.");
                 RaisePropertyChanged(nameof(RailReferenceCandidateText));
+                if (previewAfterMeasurement)
                 try
                 {
                     // A bounded manual preview, not an ongoing acquisition.
