@@ -270,8 +270,8 @@ namespace LagoVista.PickAndPlace.GCodeTests
             byte[] secondRequest = null;
             _respond = request =>
             {
-                if (request[1] == 1) firstRequest = request;
-                if (request[1] == 2) secondRequest = request;
+                if (request[0] == 1) firstRequest = request;
+                if (request[0] == 2) secondRequest = request;
             };
 
             // The VM was constructed before the PnP connection became active.
@@ -293,13 +293,14 @@ namespace LagoVista.PickAndPlace.GCodeTests
 
             // Complete the first read while a calibration operation has taken the machine.
             machineBusy = true;
-            Emit(firstRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[1]);
-            await Task.Delay(100);
+            Emit(firstRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[0]);
+            await WaitUntilAsync(() => _vm.Status != null && _vm.Status.Contains("slot 2 of 2"),
+                "Discovery did not yield while the machine was busy.");
             Assert.That(_sent.Count, Is.EqualTo(1), "The next slot must wait for the machine to become idle.");
 
             machineBusy = false;
             await WaitUntilAsync(() => secondRequest != null, "The second feeder query did not resume.");
-            Emit(secondRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: secondRequest[1]);
+            Emit(secondRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: secondRequest[0]);
             await WaitUntilAsync(() => _vm.Status != null && _vm.Status.StartsWith("Scan complete: 2 found"),
                 "Background feeder discovery did not complete.");
 
