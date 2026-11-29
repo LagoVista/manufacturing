@@ -176,6 +176,51 @@ namespace LagoVista.PickAndPlace.GCodeTests
         }
 
         [Test]
+        public void DenseWhitePocketDistinguishesTextureWithSameMean()
+        {
+            double[,] Patch(bool textured)
+            {
+                var patch=new double[TapePocketPresence.DenseHeight,TapePocketPresence.DenseWidth];
+                for(int y=0;y<patch.GetLength(0);y++)
+                    for(int x=0;x<patch.GetLength(1);x++)
+                        patch[y,x]=textured?(y%4<2?.25:.75):.5;
+                return patch;
+            }
+            var occupied=TapePocketPresence.DescribeDenseWhitePocket(Patch(true));
+            var empty=TapePocketPresence.DescribeDenseWhitePocket(Patch(false));
+            Assert.That(TapePocketPresence.Valid(occupied),Is.True);
+            Assert.That(TapePocketPresence.Valid(empty),Is.True);
+            Assert.That(occupied[0],Is.EqualTo(empty[0]).Within(.0001));
+            Assert.That(TapePocketPresence.Distance(occupied,empty),Is.GreaterThan(TapePocketPresence.MinimumSeparation));
+            Assert.That(TapePocketPresence.Evaluate(occupied,occupied,empty),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(TapePocketPresence.Evaluate(empty,occupied,empty),Is.EqualTo(PocketPresenceDecision.Empty));
+        }
+
+        [Test]
+        public void DenseWhitePocketToleratesSmallPartShiftAndBrightnessVariation()
+        {
+            double[] Sample(bool occupied,int shift,double brightness)
+            {
+                var patch=new double[TapePocketPresence.DenseHeight,TapePocketPresence.DenseWidth];
+                for(int y=0;y<patch.GetLength(0);y++)
+                    for(int x=0;x<patch.GetLength(1);x++)
+                    {
+                        var u=x-shift;
+                        var value=!occupied ? .8 : u>=7 && u<53 && y>=3 && y<33 ?
+                            (u<15 || u>=45 ? .7 : .18) : .8;
+                        patch[y,x]=value+brightness;
+                    }
+                return TapePocketPresence.DescribeDenseWhitePocket(patch);
+            }
+            var occupied=Sample(true,0,0);
+            var empty=Sample(false,0,0);
+            Assert.That(TapePocketPresence.Evaluate(Sample(true,1,.01),occupied,empty),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(TapePocketPresence.Evaluate(Sample(false,0,-.01),occupied,empty),Is.EqualTo(PocketPresenceDecision.Empty));
+            Assert.That(TapePocketPresence.Evaluate(occupied.Zip(empty,(a,b)=>(a+b)/2).ToArray(),occupied,empty),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.DescribeDenseWhitePocket(new double[2,2]),Is.Null);
+        }
+
+        [Test]
         public void RejectsOverlapAndNovelAppearance()
         {
             Assert.That(TapePocketPresence.Evaluate(S(.5),S(.5),S(.45)),Is.EqualTo(PocketPresenceDecision.Ambiguous));

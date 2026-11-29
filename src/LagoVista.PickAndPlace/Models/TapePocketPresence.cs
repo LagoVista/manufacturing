@@ -9,6 +9,42 @@ namespace LagoVista.PickAndPlace.Models
     {
         public const int FeatureCount=LagoVista.Manufacturing.Models.PocketAppearanceReference.FeatureCount;
         public const double MinimumSeparation=0.06;
+        public const int DenseWidth=60;
+        public const int DenseHeight=36;
+
+        // White-tape v2: five long-axis bands, each with mean brightness,
+        // local contrast and internal edge strength. Keep the existing
+        // 15-value contract; context versions separate old and new features.
+        public static double[] DescribeDenseWhitePocket(double[,] patch)
+        {
+            if(patch==null || patch.GetLength(0)!=DenseHeight ||
+                patch.GetLength(1)!=DenseWidth) return null;
+            foreach(var value in patch)
+                if(!BoardRigidTransform.Finite(value) || value<0 || value>1) return null;
+            var features=new double[FeatureCount];
+            const int bandWidth=DenseWidth/5;
+            for(int band=0;band<5;band++)
+            {
+                double sum=0,squares=0,edges=0;
+                int edgeCount=0;
+                int start=band*bandWidth,end=start+bandWidth;
+                for(int y=0;y<DenseHeight;y++)
+                    for(int x=start;x<end;x++)
+                    {
+                        var pixel=patch[y,x];
+                        sum+=pixel;
+                        squares+=pixel*pixel;
+                        if(x+1<end) { edges+=Math.Abs(pixel-patch[y,x+1]); edgeCount++; }
+                        if(y+1<DenseHeight) { edges+=Math.Abs(pixel-patch[y+1,x]); edgeCount++; }
+                    }
+                var count=bandWidth*DenseHeight;
+                var mean=sum/count;
+                features[band*3]=mean;
+                features[band*3+1]=Math.Min(1,2*Math.Sqrt(Math.Max(0,squares/count-mean*mean)));
+                features[band*3+2]=Math.Min(1,4*edges/edgeCount);
+            }
+            return features;
+        }
         public static bool Valid(double[] sample) => sample!=null && sample.Length==FeatureCount &&
             sample.All(v=>BoardRigidTransform.Finite(v) && v>=0 && v<=1);
         public static double Distance(double[] a,double[] b)

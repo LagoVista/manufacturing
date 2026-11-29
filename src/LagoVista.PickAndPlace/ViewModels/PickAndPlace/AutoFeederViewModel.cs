@@ -1213,7 +1213,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var camera=machine.PositionImageCaptureService.Camera;
             var profile=camera.CurrentVisionProfile;
             var package=CurrentComponentPackage;
-            return FormattableString.Invariant($"v1|{package?.Id}|{PickupTapeColor()}|{package?.TapeMaterialType?.Value}|{package?.TapeSize?.Value}|{package?.TapePitch?.Value}|{package?.Length:R}|{package?.Width:R}|{package?.TapePocketLength:R}|{package?.TapePocketWidth:R}|{camera.Id}|{profile.Key}|{camera.EffectivePixelsPerMM:R}|{camera.MirrorXAxis}|{camera.MirrorYAxis}|{camera.EffectiveExposure}|{camera.EffectiveContrast}");
+            var featureVersion=profile.Key==VisionProfile.VisionProfile_PartInWhiteTape ? "v2-white" : "v1";
+            return FormattableString.Invariant($"{featureVersion}|{package?.Id}|{PickupTapeColor()}|{package?.TapeMaterialType?.Value}|{package?.TapeSize?.Value}|{package?.TapePitch?.Value}|{package?.Length:R}|{package?.Width:R}|{package?.TapePocketLength:R}|{package?.TapePocketWidth:R}|{camera.Id}|{profile.Key}|{camera.EffectivePixelsPerMM:R}|{camera.MirrorXAxis}|{camera.MirrorYAxis}|{camera.EffectiveExposure}|{camera.EffectiveContrast}");
         }
 
         private static string PresenceSummary(PocketPresenceDecision value)

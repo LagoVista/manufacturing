@@ -100,10 +100,10 @@ namespace LagoVista.PickAndPlace.App.Services
             return System.Threading.Interlocked.Increment(ref _pocketObservationEpoch);
         }
 
-        // Sample the interior of the detected pocket in the original camera
-        // image, not its thresholded outline. 5 x 3 tiles, 9 samples each.
+        // Sample the original camera image, not its thresholded outline.
+        // White tape uses dense regional statistics; black/clear retain v1.
         // Mirror back to source coordinates; keep a canonical long-axis direction.
-        private static double[] SamplePocketAppearance(Image<Bgr,byte> image, RotatedRect rect, MachineCamera camera)
+        private static double[] SamplePocketAppearance(Image<Bgr,byte> image, RotatedRect rect, MachineCamera camera,bool denseWhite)
         {
             var width=rect.Size.Width;
             var height=rect.Size.Height;
@@ -113,6 +113,24 @@ namespace LagoVista.PickAndPlace.App.Services
             if(width<12 || height<12 || !double.IsFinite(angle)) return null;
             var radians=angle*Math.PI/180;
             var cos=Math.Cos(radians); var sin=Math.Sin(radians);
+            if(denseWhite)
+            {
+                var patch=new double[TapePocketPresence.DenseHeight,TapePocketPresence.DenseWidth];
+                for(int row=0;row<TapePocketPresence.DenseHeight;row++)
+                    for(int col=0;col<TapePocketPresence.DenseWidth;col++)
+                    {
+                        var u=((col+.5)/TapePocketPresence.DenseWidth-.5)*width*.86;
+                        var v=((row+.5)/TapePocketPresence.DenseHeight-.5)*height*.78;
+                        var x=(int)Math.Round(rect.Center.X+u*cos-v*sin);
+                        var y=(int)Math.Round(rect.Center.Y+u*sin+v*cos);
+                        if(camera.MirrorXAxis) x=image.Width-1-x;
+                        if(camera.MirrorYAxis) y=image.Height-1-y;
+                        if(x<0||x>=image.Width||y<0||y>=image.Height) return null;
+                        var pixel=image[y,x];
+                        patch[row,col]=(pixel.Blue*.114+pixel.Green*.587+pixel.Red*.299)/255.0;
+                    }
+                return TapePocketPresence.DescribeDenseWhitePocket(patch);
+            }
             var values=new double[TapePocketPresence.FeatureCount];
             for(int row=0;row<3;row++)
                 for(int col=0;col<5;col++)
@@ -1504,6 +1522,10 @@ namespace LagoVista.PickAndPlace.App.Services
                                                 _shapeDetectorService.Reset();
                                                 _appliedPocketObservationEpoch = pocketEpoch;
                                             }
+                                            // Preserve raw pixels before the geometry pipeline can draw on them.
+                                            using var whiteAppearanceSource=componentExpectation?.IsPocket==true &&
+                                                idleAtCapture && capturedProfile.Key==VisionProfile.VisionProfile_PartInWhiteTape
+                                                ? resized.Clone() : null;
                                             using (var results = _shapeDetectorService.PerformShapeDetection(new MVImage<Image<Bgr, byte>>(resized), Camera, resized.Size, FeederBarcodeVertical, componentExpectation))
                                             {
                                                 if (Profile.Key == VisionProfile.VisionProfile_FeederBarcode && results != null)
@@ -1543,7 +1565,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                                             var offset = rect.OffsetPixels;
                                                             pocket = new PocketCalibrationObservation(pocketEpoch,capturedAt,capturedCamera.Id.ToString(),
                                                                 capturedProfile.Key,capturedScale,offset.X,offset.Y,rect.FoundCount,componentExpectation,
-                                                                SamplePocketAppearance(resized,rect.RotatedRect,capturedCamera));
+                                                                SamplePocketAppearance(whiteAppearanceSource??resized,rect.RotatedRect,capturedCamera,whiteAppearanceSource!=null));
                                                         }
                                                     }
                                                     System.Threading.Volatile.Write(ref _latestPocketCalibration,pocket);
