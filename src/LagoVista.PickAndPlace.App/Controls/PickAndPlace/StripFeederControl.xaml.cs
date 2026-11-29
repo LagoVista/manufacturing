@@ -3,6 +3,12 @@
 // IndexVersion: 2
 // --- END CODE INDEX META ---
 using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
+using DirectShowLib;
+using LagoVista.Core.IOC;
+using LagoVista.Core.Models;
+using LagoVista.PickAndPlace.App.Views;
+using LagoVista.PickAndPlace.Interfaces.ViewModels.Vision;
+using LagoVista.PickAndPlace.ViewModels.Vision;
 using LagoVista.XPlat;
 using System;
 using System.Collections.Generic;
@@ -31,10 +37,36 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             InitializeComponent();
         }
 
-        private void OpenManualManipulation_Click(object sender, RoutedEventArgs e)
+        private void Workbench_Loaded(object sender, RoutedEventArgs e)
         {
-            if (!(DataContext is IStripFeederViewModel vm) || vm.Current == null || vm.CurrentRow == null || vm.FeederFlowRunning) return;
-            new ManualPartManipulationWindow(vm) { Owner = Window.GetWindow(this) }.ShowDialog();
+            ViewModel?.BeginManualManipulation();
+        }
+
+        private void Rows_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ViewModel?.ManualSourceLocked == false)
+                ViewModel.BeginManualManipulation();
+        }
+
+        private void TuneRectangle_Click(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel?.FeederFlowRunning != false || ViewModel.Machine?.IsLocating == true) return;
+            if (ViewModel.Machine?.PositionImageCaptureService is LagoVista.PickAndPlace.App.Services.ImageCaptureService capture)
+                new RectangleTuningWindow(capture) { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+
+        private void VisionSettings_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = SLWIOC.Create<IVisionProfileViewModel>();
+            vm.Camera = ViewModel?.Machine?.PositionImageCaptureService?.Camera;
+            if (vm.Camera == null) return;
+            vm.SelectedCameraDevicePath = vm.Camera.CameraDevice?.Id ?? "-1";
+            var cameras = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
+            var cameraList = cameras.Select(cm => EntityHeader.Create(cm.DevicePath, cm.Name)).ToList();
+            cameraList.Insert(0, EntityHeader.Create("-1", "-select camera-"));
+            vm.CameraList = new System.Collections.ObjectModel.ObservableCollection<EntityHeader>(cameraList);
+            var dialog = new VisionSettingsView { Owner = Window.GetWindow(this), DataContext = vm };
+            dialog.Show();
         }
 
         private void OpenFeederCalibration_Click(object sender, RoutedEventArgs e)
