@@ -4,6 +4,7 @@ using LagoVista.Core.Models.Drawing;
 using LagoVista.Core.Validation;
 using LagoVista.Manufacturing.Models;
 using LagoVista.PickAndPlace.Interfaces;
+using LagoVista.PickAndPlace.Models;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.Machine;
 using System;
 using System.Linq;
