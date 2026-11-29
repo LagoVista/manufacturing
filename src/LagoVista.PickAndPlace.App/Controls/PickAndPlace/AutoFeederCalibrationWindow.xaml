@@ -50,7 +50,7 @@
       <TextBlock Text="Template geometry selected. Switch to saved geometry in the full Workbench." Foreground="#FFD37B" TextWrapping="Wrap" Visibility="{Binding UseCalculatedGeometry, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,5"/>
       <TextBlock Text="Unsaved landmark pending. Finish it in the full Workbench." Foreground="#FFD37B" TextWrapping="Wrap" Visibility="{Binding HasPlacementCandidate, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,0,0,5"/>
       <Button Command="{Binding CalibrateFeederCommand}" Margin="0,0,0,5" ToolTip="Full calibration finds and saves the calculated feeder landmark before locating the tape hole and pickup. Session test skips landmark measurement and saves nothing."><Button.Style><Style TargetType="Button" BasedOn="{StaticResource WorkbenchButton}"><Setter Property="Content" Value="Calibrate Feeder"/><Style.Triggers><DataTrigger Binding="{Binding SessionOnlyCalibration}" Value="True"><Setter Property="Content" Value="Calibrate Pickup (session)"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
-      <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,5"/>
+      <Button Content="Validate Feeder" Command="{Binding ValidateFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,5" ToolTip="Check the pickup pocket first. Up to three advances on confirmed empty pockets."/>
       <Border Background="#232F3D" CornerRadius="6" Padding="8" Margin="0,6,0,0">
                           <StackPanel>
                             <TextBlock Text="MANUAL TAPE CONTROL" FontSize="11" FontWeight="Bold" Foreground="#A7D6FF"/>
