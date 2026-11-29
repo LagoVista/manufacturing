@@ -601,7 +601,16 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public ComponentPackage CurrentComponentPackage
         {
             get => _currentComponentPackage;
-            set { if (!ManualSourceLocked) Set(ref _currentComponentPackage, value); }
+            set
+            {
+                if (!ManualSourceLocked)
+                {
+                    Set(ref _currentComponentPackage, value);
+                    RaisePropertyChanged(nameof(ManualHead));
+                    RaisePropertyChanged(nameof(ManualNozzle));
+                    RaisePropertyChanged(nameof(ManualPickHeight));
+                }
+            }
         }
 
 
