@@ -68,7 +68,10 @@ independent of the modal, which does not cancel queued motion on close.
 
 The feeder-wide procedure runs:
 
-1. Move once to the feeder's **calculated** origin.
+1. Move to the feeder's **saved calibrated origin** when a prior
+   OriginOffset exists; otherwise use the **calculated** mounting position.
+   This makes Run Again repeatable without discarding a previously verified
+   physical origin.
 2. Find and center the optical feeder origin using existing bounded camera
    jogs and fresh stable vision proof (up to five centering corrections).
 3. Read the **full 11-bar barcode** using the existing overlapping-frame
