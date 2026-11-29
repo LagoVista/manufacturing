@@ -30,6 +30,7 @@ namespace LagoVista.PickAndPlace.Models
     // Rolling consensus for the passive preview. Distinct captured frames only.
     public sealed class LivePocketPresenceTracker
     {
+        public static readonly TimeSpan DropoutGrace = TimeSpan.FromMilliseconds(300);
         private readonly System.Collections.Generic.List<double[]> _samples = new System.Collections.Generic.List<double[]>();
         private string _context;
         private long _epoch;
@@ -47,13 +48,30 @@ namespace LagoVista.PickAndPlace.Models
         public PocketPresenceDecision Observe(PocketCalibrationObservation frame,DateTimeOffset now,
             string context,double[] occupied,double[] empty)
         {
+            // Only bridge a brief loss in the same observation context.
+            // Never count a missing frame as new evidence, or retain a result
+            // across a feeder/profile/epoch change or explicit Reset.
+            if(_context!=context || (frame!=null && _epoch!=frame.Epoch))
+                Reset();
             if(frame==null || frame.CapturedAtUtc>now ||
                 now-frame.CapturedAtUtc>PocketPresenceObservationPolicy.MaximumFrameAge ||
                 !TapePocketPresence.Valid(frame.Appearance))
             {
+                if((frame==null || (frame.CapturedAtUtc<=now &&
+                    now-frame.CapturedAtUtc<=PocketPresenceObservationPolicy.MaximumFrameAge)) &&
+                    _context==context && _lastAt!=default && now>=_lastAt &&
+                    now-_lastAt<=DropoutGrace &&
+                    (_result==PocketPresenceDecision.Present || _result==PocketPresenceDecision.Empty))
+                    return _result;
                 Reset();
                 return frame!=null && now-frame.CapturedAtUtc<=PocketPresenceObservationPolicy.MaximumFrameAge &&
                     frame.CapturedAtUtc<=now ? PocketPresenceDecision.Ambiguous : PocketPresenceDecision.CameraUnavailable;
+            }
+            // Repeated polling of the same frame must not mask a stopped stream.
+            if(frame.CapturedAtUtc<=_lastAt && now-_lastAt>DropoutGrace)
+            {
+                _samples.Clear();
+                return _result=PocketPresenceDecision.CameraUnavailable;
             }
             if(_context!=context || _epoch!=frame.Epoch ||
                 frame.CapturedAtUtc-_lastAt>PocketPresenceObservationPolicy.MaximumFrameAge)

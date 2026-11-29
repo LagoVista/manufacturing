@@ -86,6 +86,47 @@ namespace LagoVista.PickAndPlace.GCodeTests
         }
 
         [Test]
+        public void LivePreviewBridgesShortDropoutWithoutCountingItAsEvidence()
+        {
+            var tracker=new LivePocketPresenceTracker();
+            var start=System.DateTimeOffset.UtcNow;
+            PocketCalibrationObservation F(int n,double value)=>new PocketCalibrationObservation(1,start.AddMilliseconds(n*100),
+                "camera","profile",100,0,0,5,null,S(value));
+            PocketPresenceDecision Observe(int n,double value)=>tracker.Observe(F(n,value),start.AddMilliseconds(n*100),"a",S(.5),S(.2));
+            for(int n=1;n<=3;n++) Observe(n,.5);
+            Assert.That(tracker.Observe(null,start.AddMilliseconds(400),"a",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(Observe(5,.5),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(tracker.Observe(null,start.AddMilliseconds(801),"a",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.CameraUnavailable));
+            Assert.That(Observe(9,.2),Is.EqualTo(PocketPresenceDecision.AwaitingEvidence));
+            Assert.That(Observe(10,.2),Is.EqualTo(PocketPresenceDecision.AwaitingEvidence));
+            Assert.That(Observe(11,.2),Is.EqualTo(PocketPresenceDecision.Empty));
+        }
+
+        [Test]
+        public void LivePreviewDoesNotHoldThroughContextChangeResetOrStoppedStream()
+        {
+            var tracker=new LivePocketPresenceTracker();
+            var start=System.DateTimeOffset.UtcNow;
+            PocketCalibrationObservation F(int n,long epoch=1)=>new PocketCalibrationObservation(epoch,start.AddMilliseconds(n*100),
+                "camera","profile",100,0,0,5,null,S(.5));
+            void Acquire()
+            {
+                tracker.Reset();
+                for(int n=1;n<=3;n++) tracker.Observe(F(n),start.AddMilliseconds(n*100),"a",S(.5),S(.2));
+            }
+            Acquire();
+            Assert.That(tracker.Observe(null,start.AddMilliseconds(400),"b",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.CameraUnavailable));
+            Acquire();
+            Assert.That(tracker.Observe(F(4,2),start.AddMilliseconds(400),"a",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.AwaitingEvidence));
+            Acquire();
+            tracker.Reset();
+            Assert.That(tracker.Observe(null,start.AddMilliseconds(400),"a",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.CameraUnavailable));
+            Acquire();
+            Assert.That(tracker.Observe(F(3),start.AddMilliseconds(601),"a",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.CameraUnavailable));
+            Assert.That(tracker.Observe(F(7),start.AddMilliseconds(700),"a",S(.5),S(.2)),Is.EqualTo(PocketPresenceDecision.AwaitingEvidence));
+        }
+
+        [Test]
         public void RejectsOverlapAndNovelAppearance()
         {
             Assert.That(TapePocketPresence.Evaluate(S(.5),S(.5),S(.45)),Is.EqualTo(PocketPresenceDecision.Ambiguous));
