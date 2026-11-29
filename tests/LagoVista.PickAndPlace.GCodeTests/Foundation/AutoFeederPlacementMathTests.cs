@@ -110,6 +110,44 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(null, FeederRotations.Zero, Package(), out _), Is.False);
         }
 
+        [TestCase(FeederRotations.Zero,21.5,18.5)]
+        [TestCase(FeederRotations.OneEighty,18.5,21.5)]
+        public void InitialTapeHoleSearchIsBoundedAlongTape(FeederRotations rotation,double firstY,double secondY)
+        {
+            var approach=new Point2D<double>(100,20);
+            var area=new Point2D<double>(200,200);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,0,area,out var nominal),Is.True);
+            Assert.That(nominal.Y,Is.EqualTo(20));
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,1,area,out var first),Is.True);
+            Assert.That(first.X,Is.EqualTo(100)); Assert.That(first.Y,Is.EqualTo(firstY));
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,2,area,out var second),Is.True);
+            Assert.That(second.X,Is.EqualTo(100)); Assert.That(second.Y,Is.EqualTo(secondY));
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,3,area,out _),Is.False);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(new Point2D<double>(100,199.5),
+                FeederRotations.Zero,1,area,out _),Is.False);
+        }
+
+        [Test]
+        public void MidpointRecoveryAcceptsNearbyHoleWithoutRelaxingValidation()
+        {
+            var approach=new Point2D<double>(100,20);
+            var area=new Point2D<double>(200,200);
+            var search=new Point2D<double>(100,21.5);
+            // Approximate screenshot geometry: 0.8 mm across, 2 mm along
+            // the tape relative to the original estimate.
+            var obs=new FiducialCircleObservation { OffsetXpx=8,OffsetYpx=-5,RadiusMm=.75 };
+            Assert.That(AutoFeederPlacementMath.TryMeasureCalibrationHole(search,approach,search,
+                obs,10,.5,1,area,true,out var target,out var residual),Is.True);
+            Assert.That(target.X,Is.EqualTo(100.8).Within(.00001));
+            Assert.That(target.Y,Is.EqualTo(22).Within(.00001));
+            Assert.That(residual,Is.EqualTo(System.Math.Sqrt(.89)).Within(.00001));
+            Assert.That(AutoFeederPlacementMath.TryMeasureCalibrationHole(search,approach,search,
+                obs,10,.5,1,area,false,out _,out _),Is.False);
+            obs.OffsetYpx=-15;
+            Assert.That(AutoFeederPlacementMath.TryMeasureCalibrationHole(search,approach,search,
+                obs,10,.5,1,area,true,out _,out _),Is.False);
+        }
+
         [Test]
         public void OpticalResidualUsesCalibratedScaleAndInvertedImageY()
         {

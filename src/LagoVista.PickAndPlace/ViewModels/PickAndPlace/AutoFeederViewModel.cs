@@ -1402,9 +1402,16 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     await PlacementIdleAsync(machine, feeder);
                     Check();
                 }
-                await using (var light=await machine.BeginTopCameraAcquisitionAsync(30000))
+                // Initial calibration can land between two 4 mm-spaced holes.
+                // Keep the detector's uniqueness gate; shift only the camera
+                // along the tape to isolate a hole. Validation never searches.
+                var allowSearch=center && calculateAfterCenter && validationHole==null;
+                var searchApproach=approach.Result;
+                var searchIndex=0;
+                var corrected=false;
+                await using (var light=await machine.BeginTopCameraAcquisitionAsync(allowSearch?45000:30000))
                 {
-                    for(int attempt=0;attempt<(calculateAfterCenter?2:1);attempt++)
+                    while(true)
                     {
                     light.ThrowIfInvalid();
                     var settled = await PlacementIdleAsync(machine, feeder, opticalSettle: true);
@@ -1415,12 +1422,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         throw new InvalidOperationException("Cannot verify camera position.");
                     capture.ResetDetections();
                     var handler = new FeederFiducialObservationHandler(capture, profile, scale, settled);
-                    _locatorViewModel.RegisterCircleLocatedHandler(handler, 10000);
+                    var acquisitionMs=searchIndex>0 && !corrected?5000:10000;
+                    _locatorViewModel.RegisterCircleLocatedHandler(handler, acquisitionMs);
                     FiducialCircleObservation observation;
                     try
                     {
-                        PlacementStatus = "Acquiring a fresh stable tape-hole center.";
-                        var completed = await Task.WhenAny(handler.Completion.Task, Task.Delay(11000));
+                        PlacementStatus = corrected ? "Verifying tape-hole center after correction." :
+                            searchIndex==0 ? "Acquiring a fresh stable tape-hole center." :
+                            $"Acquiring tape hole at alternate approach {searchIndex}/2.";
+                        var completed = await Task.WhenAny(handler.Completion.Task, Task.Delay(acquisitionMs+1000));
                         observation = completed == handler.Completion.Task ? await handler.Completion.Task : null;
                     }
                     finally { _locatorViewModel.UnregisterCircleLocatedHandler(handler); }
@@ -1429,18 +1439,47 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     var after = await machine.GetCurrentLocationAsync(5000);
                     Check();
                     if (!after.Successful || machine.Busy ||
-                        BoardRigidTransform.Distance(before.Result, after.Result) > 0.02 ||
-                        !FiducialCalibrationGate.TryQualify(observation, profile.Key, scale, settled, DateTimeOffset.UtcNow, out _) ||
-                        !AutoFeederPlacementMath.TryMeasure(after.Result, approach.Result, observation, scale, 2.0,
-                            profile.HoughCirclesMinRadius, profile.HoughCirclesMaxRadius, machine.Settings.WorkAreaSize,
-                            out var hole, out var residual))
-                        throw new InvalidOperationException("No fresh stable tape hole within 2 mm of the estimated reference.");
-                    if (center && attempt==0 && residual>0.075)
+                        BoardRigidTransform.Distance(before.Result, after.Result) > 0.02)
+                        throw new InvalidOperationException("Camera position changed during tape-hole observation.");
+                    if (!FiducialCalibrationGate.TryQualify(observation, profile.Key, scale, settled, DateTimeOffset.UtcNow, out _) ||
+                        !AutoFeederPlacementMath.TryMeasureCalibrationHole(after.Result,approach.Result,searchApproach,
+                            observation,scale,profile.HoughCirclesMinRadius,profile.HoughCirclesMaxRadius,
+                            machine.Settings.WorkAreaSize,searchIndex>0,out var hole,out var residual))
+                    {
+                        if(allowSearch && !corrected)
+                        {
+                            Point2D<double> next=null;
+                            while(searchIndex<2 && next==null)
+                            {
+                                searchIndex++;
+                                AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach.Result,rotation.Value,
+                                    searchIndex,machine.Settings.WorkAreaSize,out next);
+                            }
+                            if(next!=null)
+                            {
+                                Check(); light.ThrowIfInvalid();
+                                searchApproach=next;
+                                PlacementStatus=$"Tape hole not isolated. Searching {FormatGeometry(next)}.";
+                                machine.SendSafeMoveHeight();
+                                await PlacementIdleAsync(machine,feeder);
+                                Check(); light.ThrowIfInvalid();
+                                machine.GotoPoint(next);
+                                await PlacementIdleAsync(machine,feeder);
+                                Check(); light.ThrowIfInvalid();
+                                continue;
+                            }
+                        }
+                        throw new InvalidOperationException(allowSearch
+                            ? "No fresh stable tape hole at the nominal or alternate approaches. Inspect tape and calculated pickup."
+                            : "No fresh stable tape hole within 2 mm of the estimated reference.");
+                    }
+                    if (center && !corrected && residual>0.075)
                     {
                         Check(); light.ThrowIfInvalid();
                         var jog = capture.TryJogToObservedCircle(observation.TrackId,
                             Math.Round(observation.OffsetXpx / scale, 1), -Math.Round(observation.OffsetYpx / scale, 1), profile.Key);
                         if (!jog.Successful) throw new InvalidOperationException(jog.ErrorMessage);
+                        corrected=true;
                         if(calculateAfterCenter) continue; // next iteration verifies after the move
                         await PlacementIdleAsync(machine, feeder, opticalSettle: true);
                     }

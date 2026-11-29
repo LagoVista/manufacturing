@@ -37,6 +37,39 @@ namespace LagoVista.PickAndPlace.Models
         }
 
         public const double SprocketPitchMm=4.0;
+        public const double TapeHoleSearchRadiusMm=2.0;
+        public const double InitialTapeHoleRecoveryRadiusMm=2.5;
+
+        // If the nominal camera position falls between sprocket holes, move
+        // toward one hole, then the other. Keep the original approach fixed.
+        // These are camera-only search positions, not measured references.
+        public static bool TryTapeHoleSearchPoint(Point2D<double> approach,FeederRotations rotation,
+            int searchIndex,Point2D<double> workArea,out Point2D<double> point)
+        {
+            point=null;
+            if(!BoardRigidTransform.InWorkArea(approach,workArea) || searchIndex<0 || searchIndex>2 ||
+                (rotation!=FeederRotations.Zero && rotation!=FeederRotations.OneEighty)) return false;
+            var sign=rotation==FeederRotations.Zero?1:-1;
+            var offset=searchIndex==0?0:searchIndex==1?1.5:-1.5;
+            var candidate=new Point2D<double>(approach.X,approach.Y+sign*offset);
+            if(!BoardRigidTransform.InWorkArea(candidate,workArea)) return false;
+            point=candidate;
+            return true;
+        }
+
+        public static bool TryMeasureCalibrationHole(Point2D<double> position,Point2D<double> originalApproach,
+            Point2D<double> searchApproach,FiducialCircleObservation observation,double scale,double min,double max,
+            Point2D<double> workArea,bool recovery,out Point2D<double> target,out double residual)
+        {
+            target=null; residual=double.NaN;
+            if(!BoardRigidTransform.InWorkArea(originalApproach,workArea) ||
+                !TryMeasure(position,searchApproach,observation,scale,TapeHoleSearchRadiusMm,min,max,workArea,
+                    out var measured,out var error) ||
+                BoardRigidTransform.Distance(measured,originalApproach)>
+                    (recovery?InitialTapeHoleRecoveryRadiusMm:TapeHoleSearchRadiusMm)) return false;
+            target=measured; residual=error;
+            return true;
+        }
 
         public static bool TryTapeGeometry(ComponentPackage package,out double pitch,out double along,out double across)
         {
