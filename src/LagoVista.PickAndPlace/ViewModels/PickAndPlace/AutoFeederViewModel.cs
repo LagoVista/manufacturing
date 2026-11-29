@@ -1049,6 +1049,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private void ClearPresenceDisplay(bool clearReferences=false)
         {
             PocketPresenceStatus="Not validated";
+            _livePresence.Reset();
+            LivePocketPresenceStatus="No pocket detected";
             if(clearReferences) PocketReferenceStatus="Validate or teach to check references.";
         }
         private void ShowVerifiedPresence()
@@ -1060,6 +1062,72 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             PocketReferenceStatus=$"Occupied: {(TapePocketPresence.Valid(occupied)?"taught":"not taught")} | Empty: {(TapePocketPresence.Valid(empty)?"taught":"not taught")} | {source}";
         }
+        // Passive preview only. Never updates verified geometry, teaching samples or pick authorization.
+        private readonly LivePocketPresenceTracker _livePresence = new LivePocketPresenceTracker();
+        private string _livePocketPresenceStatus = "No pocket detected";
+        public string LivePocketPresenceStatus
+        {
+            get => _livePocketPresenceStatus;
+            private set => Set(ref _livePocketPresenceStatus,value);
+        }
+
+        public void RefreshLivePocketPresence()
+        {
+            var machine=Machine;
+            var feeder=Current;
+            var package=CurrentComponentPackage;
+            var capture=machine?.PositionImageCaptureService;
+            var camera=capture?.Camera;
+            var profile=capture?.Profile;
+            if(PlacementBusy || PhotonFeederViewModel.IsBusBusy || ManualSourceLocked ||
+                machine?.Connected!=true || machine.Busy || !machine.TopLightOn ||
+                capture?.IsCapturing!=true || feeder==null || package==null ||
+                CurrentComponent?.Id!=feeder.Component?.Id || camera==null || profile==null)
+            {
+                _livePresence.Reset();
+                LivePocketPresenceStatus=PlacementBusy || machine?.Busy==true ? "Observing..." : "No pocket detected";
+                return;
+            }
+
+            var color=PickupTapeColor();
+            var expectedProfile=color==TapeColors.Black ? VisionProfile.VisionProfile_PartInBlackTape :
+                color==TapeColors.Clear ? VisionProfile.VisionProfile_PartInClearTape : VisionProfile.VisionProfile_PartInWhiteTape;
+            if(profile.Key!=expectedProfile || !profile.FindRectangles || !profile.PerformShapeDetection ||
+                camera.CurrentVisionProfile?.Key!=profile.Key)
+            {
+                _livePresence.Reset();
+                LivePocketPresenceStatus="No pocket detected";
+                return;
+            }
+
+            var context=PresenceContext(machine,feeder);
+            var reference=PocketAppearanceReference.Resolve(CurrentComponent?.PocketAppearanceReferences,
+                package.PocketAppearanceReferences,context,out var source);
+            var session=_sessionTapeCalibration;
+            if(SessionOnlyCalibration && session!=null && SessionCalibrationValid(machine,feeder,session) &&
+                session.PresenceContext==context)
+            {
+                reference.Occupied=session.Occupied??reference.Occupied;
+                reference.Empty=session.Empty??reference.Empty;
+                source="session / "+source;
+            }
+            ShowPresenceReferences(reference.Occupied,reference.Empty,source);
+
+            var observation=capture.LatestPocketCalibration;
+            if(observation?.Expectation?.IsPocket!=true || observation.Expectation.PackageId!=package.PackageId ||
+                observation.CameraId!=camera.Id.ToString() || observation.ProfileKey!=profile.Key ||
+                Math.Abs(observation.PixelsPerMm-camera.EffectivePixelsPerMM)>0.0001 ||
+                observation.FoundCount<Math.Max(5,profile.StabilizationCount))
+                observation=null;
+
+            var state=_livePresence.Observe(observation,DateTimeOffset.UtcNow,
+                feeder.Id+"|"+context,reference.Occupied,reference.Empty);
+            LivePocketPresenceStatus=state==PocketPresenceDecision.Present ? "Occupied" :
+                state==PocketPresenceDecision.Empty ? "Empty" :
+                state==PocketPresenceDecision.Ambiguous ? "Unknown" :
+                state==PocketPresenceDecision.CameraUnavailable ? "No pocket detected" : "Observing...";
+        }
+
         private string _verifiedPresenceContext;
         private string PresenceContext(IMachine machine,AutoFeeder feeder)
         {

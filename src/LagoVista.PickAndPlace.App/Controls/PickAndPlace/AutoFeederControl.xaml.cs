@@ -28,6 +28,28 @@ using System.Windows.Shapes;
 
 namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
 {
+    // Runs only while an actual feeder camera indicator is visible. No camera ownership or motion.
+    internal static class LivePocketPreview
+    {
+        internal static void Attach(FrameworkElement indicator)
+        {
+            var timer=new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(100) };
+            timer.Tick += (_,__) =>
+            {
+                if(indicator.DataContext is AutoFeederViewModel vm) vm.RefreshLivePocketPresence();
+            };
+            void Update()
+            {
+                if(indicator.IsLoaded && indicator.IsVisible) timer.Start();
+                else timer.Stop();
+            }
+            indicator.Loaded += (_,__) => Update();
+            indicator.Unloaded += (_,__) => timer.Stop();
+            indicator.IsVisibleChanged += (_,__) => Update();
+            Update();
+        }
+    }
+
     public sealed class FeederDiscoveryStatusConverter : IMultiValueConverter
     {
         public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture)
@@ -59,6 +81,7 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
         public AutoFeederControl()
         {
             InitializeComponent();
+            LivePocketPreview.Attach(LivePocketIndicator);
         }
 
         private void TuneRectangle_Click(object sender, RoutedEventArgs e)

@@ -80,15 +80,15 @@
    </Border>
    <Grid Grid.Column="1">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Border Background="#263342" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+     <Border x:Name="LivePocketIndicator" Background="#263342" CornerRadius="6" Padding="10" Margin="0,0,0,6">
  <StackPanel>
-  <TextBlock Text="LAST POCKET OBSERVATION" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
-  <TextBlock Text="{Binding PocketPresenceStatus}" FontSize="23" FontWeight="SemiBold">
+  <TextBlock Text="LIVE POCKET OBSERVATION" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold"/>
+  <TextBlock Text="{Binding LivePocketPresenceStatus}" FontSize="23" FontWeight="SemiBold">
    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#C9D8E7"/>
     <Style.Triggers>
-     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Occupied"><Setter Property="Foreground" Value="#79E29C"/></DataTrigger>
-     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Empty"><Setter Property="Foreground" Value="#FF8B8B"/></DataTrigger>
-     <DataTrigger Binding="{Binding PocketPresenceStatus}" Value="Unknown"><Setter Property="Foreground" Value="#FFD37B"/></DataTrigger>
+     <DataTrigger Binding="{Binding LivePocketPresenceStatus}" Value="Occupied"><Setter Property="Foreground" Value="#79E29C"/></DataTrigger>
+     <DataTrigger Binding="{Binding LivePocketPresenceStatus}" Value="Empty"><Setter Property="Foreground" Value="#FF8B8B"/></DataTrigger>
+     <DataTrigger Binding="{Binding LivePocketPresenceStatus}" Value="Unknown"><Setter Property="Foreground" Value="#FFD37B"/></DataTrigger>
     </Style.Triggers>
    </Style></TextBlock.Style>
   </TextBlock>

@@ -27,4 +27,51 @@ namespace LagoVista.PickAndPlace.Models
             return PocketPresenceDecision.Ambiguous;
         }
     }
+    // Rolling consensus for the passive preview. Distinct captured frames only.
+    public sealed class LivePocketPresenceTracker
+    {
+        private readonly System.Collections.Generic.List<double[]> _samples = new System.Collections.Generic.List<double[]>();
+        private string _context;
+        private long _epoch;
+        private DateTimeOffset _lastAt;
+        private PocketPresenceDecision _result=PocketPresenceDecision.AwaitingEvidence;
+
+        public void Reset()
+        {
+            _samples.Clear();
+            _context=null;
+            _lastAt=default;
+            _result=PocketPresenceDecision.AwaitingEvidence;
+        }
+
+        public PocketPresenceDecision Observe(PocketCalibrationObservation frame,DateTimeOffset now,
+            string context,double[] occupied,double[] empty)
+        {
+            if(frame==null || frame.CapturedAtUtc>now ||
+                now-frame.CapturedAtUtc>PocketPresenceObservationPolicy.MaximumFrameAge ||
+                !TapePocketPresence.Valid(frame.Appearance))
+            {
+                Reset();
+                return frame!=null && now-frame.CapturedAtUtc<=PocketPresenceObservationPolicy.MaximumFrameAge &&
+                    frame.CapturedAtUtc<=now ? PocketPresenceDecision.Ambiguous : PocketPresenceDecision.CameraUnavailable;
+            }
+            if(_context!=context || _epoch!=frame.Epoch ||
+                frame.CapturedAtUtc-_lastAt>PocketPresenceObservationPolicy.MaximumFrameAge)
+            {
+                Reset();
+                _context=context;
+                _epoch=frame.Epoch;
+            }
+            if(frame.CapturedAtUtc<=_lastAt) return _result;
+            _lastAt=frame.CapturedAtUtc;
+            _samples.Add(frame.Appearance);
+            if(_samples.Count>3) _samples.RemoveAt(0);
+            if(_samples.Count<3) return _result=PocketPresenceDecision.AwaitingEvidence;
+            var first=TapePocketPresence.Evaluate(_samples[0],occupied,empty);
+            _result=_samples.All(a=>_samples.All(b=>TapePocketPresence.Distance(a,b)<=0.045)) &&
+                _samples.All(a=>TapePocketPresence.Evaluate(a,occupied,empty)==first)
+                ? first : PocketPresenceDecision.Ambiguous;
+            return _result;
+        }
+    }
 }

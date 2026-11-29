@@ -14,6 +14,7 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             _vm = vm ?? throw new ArgumentNullException(nameof(vm));
             InitializeComponent();
             DataContext = _vm;
+            LivePocketPreview.Attach(LivePocketIndicator);
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
