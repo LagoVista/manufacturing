@@ -1515,7 +1515,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             _verifiedPocket=target; // Fresh, bounded geometry only; no move or presence decision.
                             return;
                         }
-                        if(residual<=(inSequence ? 0.20 : PocketCalibrationObservation.CenterToleranceMm))
+                        if(residual<=PocketCalibrationObservation.CenterToleranceMm)
                         {
                             _verifiedPocket=target;
                             _verifiedPresenceContext=PresenceContext(machine,feeder);
