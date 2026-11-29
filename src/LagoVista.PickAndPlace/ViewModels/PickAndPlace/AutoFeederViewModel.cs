@@ -900,7 +900,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     if(!teachOccupied.HasValue) ShowVerifiedPresence();
                 }
                 if(machine?.Connected==true && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current))
-                    try { machine.TopLightOn=completed || keepPreview; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
+                    try { if(completed) machine.TopLightOn=true; else if(!keepPreview) machine.TopLightOn=false; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                 _placementRunning=false;
                 RaiseCanExecuteChanged();
             }
@@ -954,6 +954,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var id=feeder.FeederId;
             var clock=System.Diagnostics.Stopwatch.StartNew();
             var completed=false;
+            var opticalFailure=false;
             _placementRunning=true;
             ClearPickupProposal();
             RaiseCanExecuteChanged();
@@ -970,14 +971,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 }
                 Check();
                 await WaitGeometryIdleAsync(machine,feeder);
-                machine.TopLightOn=false;
                 await PlacementIdleAsync(machine,feeder);
                 Check();
                 _sessionTapeCalibration=null;
                 if(!tapePrepared) await PrepareTapeForObservationAsync(machine,feeder,Check);
 
-                // Profile changes revoke the light lease. Each optical stage
-                // owns one acquisition; no intermediate timed preview is needed.
+                // Each optical stage owns one acquisition. Its completed lease
+                // leaves the existing five-minute idle preview active.
                 await NavigateGeometryAsync(GeometryTarget.TapeHole,true,Check);
                 Check();
                 await MeasureTapeHoleAsync(true,true,Check,calculateAfterCenter:true);
@@ -997,13 +997,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
             catch(Exception ex)
             {
+                opticalFailure=IsOpticalPreviewFailure(ex);
                 ClearPickupProposal();
                 PlacementStatus="Pickup calibration stopped: "+ex.Message;
                 machine?.AddStatusMessage(StatusMessageTypes.Warning,PlacementStatus);
             }
             finally
             {
-                if(machine?.Connected==true)
+                // A routine optical mismatch leaves the acquisition's idle preview alone.
+                if(machine?.Connected==true && !opticalFailure)
                     try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                 _placementRunning=false;
                 NotifyGeometryChanged();
@@ -1364,6 +1366,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         // First supervised use of shared pocket geometry. One bounded correction,
         // followed by independent verification; never saves offsets or picks parts.
+        private static bool IsOpticalPreviewFailure(Exception ex) =>
+            ex is PocketGeometryMismatchException || ex is PocketNotObservedException || ex is TapeHoleNotObservedException;
+
         private sealed class PocketGeometryMismatchException : Exception
         {
             public PocketGeometryMismatchException(string message) : base(message) { }
@@ -1407,11 +1412,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if(_verifiedPocket==null)
                     throw new InvalidOperationException("Pocket phase evidence unavailable.");
                 if(selected!=null)
-                    throw new InvalidOperationException("Both pocket phases detected. Inspect the tape and retry; nothing saved.");
+                    throw new PocketGeometryMismatchException("Both pocket phases detected. Inspect the tape and retry; nothing saved.");
                 selected=candidate;
             }
             if(selected==null)
-                throw new InvalidOperationException("Neither pocket phase could be verified. Inspect the tape and vision profile.");
+                throw new PocketGeometryMismatchException("Neither pocket phase could be verified. Inspect the tape and vision profile.");
             _proposedPickup=selected;
             PlacementStatus=$"Pocket phase selected at {FormatGeometry(selected)}. Verifying final pickup.";
         }
@@ -1437,6 +1442,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var componentId=CurrentComponent?.Id;
             var capture=machine.PositionImageCaptureService;
             var completed=false;
+            var opticalFailure=false;
             _placementRunning=true;
             RaiseCanExecuteChanged();
             try
@@ -1480,7 +1486,6 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 Check();
                 if(!inSequence)
                 {
-                    machine.TopLightOn=false;
                     await PlacementIdleAsync(machine,feeder);
                     Check();
                 }
@@ -1582,7 +1587,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         if(validateOnly && (validationTarget==null || attempt!=0))
                             throw new PocketGeometryMismatchException($"Pocket outside validation tolerance ({residual:F3} mm); recalibration required.");
                         if(attempt!=0)
-                            throw new InvalidOperationException($"Pocket residual {residual:F3} mm after correction; inspect before retry.");
+                            throw new PocketGeometryMismatchException($"Pocket residual {residual:F3} mm after correction; inspect before retry.");
                         Check(); light.ThrowIfInvalid();
                         if(machine.Busy) throw new InvalidOperationException("Machine became busy before correction.");
                         PlacementStatus=$"Centering pocket: {residual:F3} mm toward {FormatGeometry(target)}.";
@@ -1595,6 +1600,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             catch(Exception ex)
             {
                 if(inSequence) throw;
+                opticalFailure=IsOpticalPreviewFailure(ex);
                 PlacementStatus="Pocket centering stopped: "+ex.Message;
                 machine?.AddStatusMessage(StatusMessageTypes.Warning,PlacementStatus);
             }
@@ -1604,7 +1610,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if(!inSequence)
                 {
                     if(completed) ShowVerifiedPresence();
-                    if(machine?.Connected==true)
+                    if(machine?.Connected==true && !opticalFailure)
                         try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                     _placementRunning=false;
                     RaiseCanExecuteChanged();
@@ -1675,7 +1681,6 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (!ready.Successful) throw new InvalidOperationException(ready.ErrorMessage);
                 if(!inSequence)
                 {
-                    machine.TopLightOn = false;
                     await PlacementIdleAsync(machine, feeder);
                     Check();
                 }
@@ -1798,7 +1803,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 ClearPickupProposal();
                 if(inSequence) throw;
-                if (machine?.Connected == true)
+                if (machine?.Connected == true && !IsOpticalPreviewFailure(ex))
                     try { machine.TopLightOn = false; } catch (Exception lightError) { machine.AddStatusMessage(StatusMessageTypes.Warning, lightError.Message); }
                 PlacementStatus = "Tape-hole procedure stopped: " + ex.Message;
                 machine?.AddStatusMessage(StatusMessageTypes.Warning, PlacementStatus);
@@ -2402,8 +2407,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var railStart = rail?.SlotStartIndex;
                 var railPitch = rail?.SlotWidth;
                 var railRotation = rail?.Rotation?.Value;
-                // Release a prior timed preview before acquiring an exclusive light lease.
-                machine.TopLightOn = false;
+                // The acquisition supersedes the idle preview without an OFF pulse.
                 await PlacementIdleAsync(machine, feeder);
                 void Check()
                 {

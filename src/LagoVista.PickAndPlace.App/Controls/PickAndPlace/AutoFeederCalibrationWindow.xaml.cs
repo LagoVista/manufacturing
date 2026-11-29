@@ -36,8 +36,7 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             // Closing a presentation dialog must not erase session tape
             // calibration. Explicitly discard only a pending landmark.
             if (_vm.HasPlacementCandidate) _vm.ResetPlacementDialog();
-            if (_vm.TurnOffPreviewLightCommand.CanExecute(null))
-                _vm.TurnOffPreviewLightCommand.Execute(null);
+            // Closing the window does not end the existing five-minute idle preview.
         }
     }
 }
