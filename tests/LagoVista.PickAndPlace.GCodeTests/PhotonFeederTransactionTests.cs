@@ -49,18 +49,13 @@ namespace LagoVista.PickAndPlace.GCodeTests
             _respond = RespondNormally;
         }
 
-        private string CreateResponseLine(byte[] request, byte status, byte[] payload = null, byte? packet = null, byte? from = null)
+        private void Emit(byte[] request, byte status, byte[] payload = null, byte? packet = null, byte? from = null)
         {
             payload = payload ?? Array.Empty<byte>();
             var bytes = new List<byte> { 0, from ?? Slot, packet ?? request[2], (byte)(payload.Length + 1), status };
             bytes.AddRange(payload);
             bytes.Insert(4, _protocol.CalcCRC(bytes));
-            return "rs485-reply: " + string.Concat(bytes.Select(b => b.ToString("X2")));
-        }
-
-        private void Emit(byte[] request, byte status, byte[] payload = null, byte? packet = null, byte? from = null)
-        {
-            _handlers?.Invoke(_machine.Object, CreateResponseLine(request, status, payload, packet, from));
+            _handlers?.Invoke(_machine.Object, "rs485-reply: " + string.Concat(bytes.Select(b => b.ToString("X2"))));
         }
 
         private void RespondNormally(byte[] request)
@@ -275,8 +270,17 @@ namespace LagoVista.PickAndPlace.GCodeTests
             byte[] secondRequest = null;
             _respond = request =>
             {
-                if (request[0] == 1) firstRequest = request;
-                if (request[0] == 2) secondRequest = request;
+                if (request[0] == 1)
+                {
+                    firstRequest = request;
+                    machineBusy = true; // A calibration operation starts while this read is in flight.
+                    Emit(request, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: request[0]);
+                }
+                else if (request[0] == 2)
+                {
+                    secondRequest = request;
+                    Emit(request, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: request[0]);
+                }
             };
 
             // The VM was constructed before the PnP connection became active.
@@ -296,21 +300,13 @@ namespace LagoVista.PickAndPlace.GCodeTests
             await WaitUntilAsync(() => firstRequest != null, "The first feeder query was not sent.");
             Assert.That(_sent.Count, Is.EqualTo(1));
 
-            // Complete the first read while a calibration operation has taken the machine.
-            machineBusy = true;
-            var firstResponseLine = CreateResponseLine(firstRequest, 0,
-                PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: firstRequest[0]);
-            var firstResponse = _protocol.ParseResponse(firstResponseLine.Substring("rs485-reply:".Length).Trim());
-            Assert.That(PhotonProtocolHandler.MatchesResponse(firstResponse, firstRequest[2], firstRequest[0]), Is.True,
-                $"Test response did not correlate: target={firstResponse.ToAddress}, source={firstResponse.FromAddress}, packet={firstResponse.PacketId}, expected slot={firstRequest[0]}, packet={firstRequest[2]}.");
-            _handlers?.Invoke(_machine.Object, firstResponseLine);
+            // The first response completes while the simulated calibration remains busy.
             await WaitUntilAsync(() => _vm.Status != null && _vm.Status.Contains("slot 2 of 2"),
                 $"Discovery did not yield while the machine was busy. Status='{_vm.Status}', sent={_sent.Count}, busy={_machine.Object.Busy}, handlers={(_handlers == null ? 0 : 1)}.");
             Assert.That(_sent.Count, Is.EqualTo(1), "The next slot must wait for the machine to become idle.");
 
             machineBusy = false;
             await WaitUntilAsync(() => secondRequest != null, "The second feeder query did not resume.");
-            Emit(secondRequest, 0, PhotonProtocolHandler.GetByteArray(Id).ToArray(), from: secondRequest[0]);
             await WaitUntilAsync(() => _vm.Status != null && _vm.Status.StartsWith("Scan complete: 2 found"),
                 "Background feeder discovery did not complete.");
 
