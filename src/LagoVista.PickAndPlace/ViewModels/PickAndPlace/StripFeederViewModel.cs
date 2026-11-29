@@ -958,7 +958,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private void SetLocation(StripFeederSetTypes setType)
         {
-            var stagePlate = MachineConfiguration.StagingPlates.Single(sp => sp.Id == Current.StagingPlate.Id);
+            var stagePlate = MachineConfiguration.StagingPlates.SingleOrDefault(sp => sp.Id == Current.StagingPlate.Id);
             if (stagePlate == null)
             {
                 Machine.AddStatusMessage(StatusMessageTypes.FatalError, "Could not move, staging plate not set on feeder.");
@@ -1007,7 +1007,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private InvokeResult<Point2D<double>> FindLocation(
             StripFeederLocationTypes moveType, bool forceCalculated)
         {
-            if (Current.StagingPlate == null)
+            if (Current?.StagingPlate == null)
             {
                 return InvokeResult<Point2D<double>>.FromError("Could not move, staging plate not set on feeder.");
             }
@@ -1332,16 +1332,17 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
         }
 
-        private Point2D<double> _currentPartLocation;
         public override Point2D<double> CurrentPartLocation
         {
             get
             {
                 var result = FindLocation(StripFeederLocationTypes.CurrentPart);
-                if (result.Successful)
-                    _currentPartLocation = new Point2D<double>(result.Result.X, result.Result.Y);
-
-                return _currentPartLocation;
+                if (!result.Successful)
+                {
+                    Machine.AddStatusMessage(StatusMessageTypes.FatalError, result.ErrorMessage);
+                    return null;
+                }
+                return new Point2D<double>(result.Result.X, result.Result.Y);
             }
         }
 

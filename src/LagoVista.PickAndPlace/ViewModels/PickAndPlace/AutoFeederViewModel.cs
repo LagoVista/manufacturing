@@ -2441,9 +2441,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var result = FindPickLocation();
                 if (!result.Successful)
                 {
-                    Machine.AddStatusMessage(StatusMessageTypes.FatalError, $"Could not find current feeder location {result.ErrorMessage}, moving to origin.");
+                    Machine.AddStatusMessage(StatusMessageTypes.FatalError, $"Could not find current feeder location: {result.ErrorMessage}.");
 
-                    return new Point2D<double>(0, 0);
+                    return null;
                 }
 
                 return result.Result;

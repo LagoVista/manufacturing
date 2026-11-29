@@ -161,7 +161,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return InvokeResult.FromError("No current part selected, can not pick.");
             }
 
-            if (CurrentComponent.ComponentPackage == null)
+            if (CurrentComponentPackage == null)
             {
                 Machine.AddStatusMessage(StatusMessageTypes.FatalError, "Current part does not have a package, can not place.");
                 _pickStates = PickStates.Idle;
@@ -184,26 +184,26 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return InvokeResult.FromError("Could not identify location of current part.");
             }
 
+            var pickHeight = PickHeight;
+            if (!pickHeight.HasValue)
+                return InvokeResult.FromError("No pick height configured for the selected feeder.");
+
+            var requiredNozzle = CurrentComponentPackage.NozzleTip;
+            var toolHead = EntityHeader.IsNullOrEmpty(requiredNozzle)
+                ? MachineConfiguration.ToolHeads.FirstOrDefault()
+                : MachineConfiguration.ToolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == requiredNozzle.Id);
+            if (toolHead == null)
+                return InvokeResult.FromError("No tool head with the required nozzle is available.");
+
             Machine.SendSafeMoveHeight();
-            await Machine.SpinUntilIdleAsync();
+            var idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Safe Move Height {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
 
-            if (CurrentComponent.ComponentPackage.HasValue)
-            {
-                if (!EntityHeader.IsNullOrEmpty(CurrentComponent.ComponentPackage.Value.NozzleTip))
-                {
-                    var toolHead = MachineConfiguration.ToolHeads.FirstOrDefault(th => th.CurrentNozzle?.Id == CurrentComponent.ComponentPackage.Value.NozzleTip.Id);
-                    if (toolHead != null)
-                        await Machine.MoveToToolHeadAsync(toolHead);
-                    else
-                        await Machine.MoveToToolHeadAsync(MachineConfiguration.ToolHeads.First());
-                }
-                else
-                    await Machine.MoveToToolHeadAsync(MachineConfiguration.ToolHeads.First());
-            }
-            else
-                await Machine.MoveToToolHeadAsync(MachineConfiguration.ToolHeads.First());
+            await Machine.MoveToToolHeadAsync(toolHead);
+            if (Machine.CurrentMachineToolHead != toolHead)
+                return InvokeResult.FromError("Could not select the required tool head.");
 
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Set Tool Head {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
@@ -213,9 +213,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (placement != null)
                 placement.State = EntityHeader<PnPStates>.Create(PnPStates.SetToolHead); 
 
-            var location = CurrentPartLocation + CurrentComponentPackage.PickOffset;
+            var location = currentLocation + CurrentComponentPackage.PickOffset;
             Machine.SendCommand(location.ToGCode());
-            await Machine.SpinUntilIdleAsync();
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Moved to Location {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
 
@@ -225,7 +226,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 Machine.SendCommand(_feederOffset.ToGCode());
                 Machine.SetAbsoluteMode();
 
-                await Machine.SpinUntilIdleAsync();
+                idle = await Machine.SpinUntilIdleAsync();
+                if (!idle.Successful) return idle;
                 Machine.DebugWriteLine($"[PickCurrentPartAsync] - Applied Feeder Offset {sw.Elapsed.TotalMilliseconds}");
                 sw.Restart();
             }
@@ -233,35 +235,31 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (placement != null)
                 placement.State = EntityHeader<PnPStates>.Create(PnPStates.AtFeeder);
 
-            if (PickHeight.HasValue)
-            {
-                Machine.SetToolHeadHeight(PickHeight.Value);
-                await Machine.SpinUntilIdleAsync();
-                Machine.DebugWriteLine($"[PickCurrentPartAsync] - Moved to Pick Height {sw.Elapsed.TotalMilliseconds}");
-                sw.Restart();
-            }
-            else
-            {
-                Machine.DebugWriteLine($"[PickCurrentPartAsync] - !!! No Pick HNeight defined, probably trouble very likley ahead!");
-
-            }
+            Machine.SetToolHeadHeight(pickHeight.Value);
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
+            Machine.DebugWriteLine($"[PickCurrentPartAsync] - Moved to Pick Height {sw.Elapsed.TotalMilliseconds}");
+            sw.Restart();
 
             if (placement != null)
                 placement.State = EntityHeader<PnPStates>.Create(PnPStates.AtPickHeight);
 
             Machine.VacuumPump = true;
-            await Machine.SpinUntilIdleAsync();
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Turned on vacuum pump {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
 
             await Task.Delay(100);
-            await Machine.SpinUntilIdleAsync();
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Give a vacuum a little time {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
 
             Machine.SendSafeMoveHeight();
 
-            await Machine.SpinUntilIdleAsync();
+            idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
             Machine.DebugWriteLine($"[PickCurrentPartAsync] - Moved to safe move height {sw.Elapsed.TotalMilliseconds}");
             sw.Restart();
 
@@ -286,11 +284,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
 
             if (_pickStates == PickStates.Idle)
-                await PickCurrentPartAsync();
+                return InvokeResult.FromError("Pick a part explicitly before inspection.");
 
             if (_pickStates == PickStates.Picked)
             {
                 Machine.SendSafeMoveHeight();
+                var idle = await Machine.SpinUntilIdleAsync();
+                if (!idle.Successful) return idle;
                 await Machine.GoToPartInspectionCameraAsync();
                 if(!CurrentComponentPackage.PickOffset.IsOrigin())
                 {
@@ -298,6 +298,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     Machine.SendCommand(CurrentComponentPackage.PickOffset.ToGCode());
                     Machine.SetAbsoluteMode();
                 }
+                idle = await Machine.SpinUntilIdleAsync();
+                if (!idle.Successful) return idle;
                 _pickStates = PickStates.Inspecting;
             }
 
@@ -403,26 +405,22 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             await LoadComponentsByCategoryAsync(categoryKey);
         }
 
-        public Task<InvokeResult> MoveToPartInFeederAsync()
+        public async Task<InvokeResult> MoveToPartInFeederAsync()
         {
             _feederOffset = new Point2D<double>();
+            if (CurrentComponent == null || CurrentComponentPackage == null)
+                return InvokeResult.FromError("Select a component and package before moving to the feeder.");
 
-            if (CurrentComponent == null)
-            {
-                Machine.AddStatusMessage(StatusMessageTypes.FatalError, "No current part selected, can not inspect.");
-                return Task.FromResult(InvokeResult.FromError("No current part selected, can not inspect."));
-            }
+            var currentLocation = CurrentPartLocation;
+            if (currentLocation == null)
+                return InvokeResult.FromError("Could not resolve the current feeder pocket.");
 
             Machine.SendSafeMoveHeight();
-            var location = CurrentPartLocation + CurrentComponentPackage.PickOffset;
+            var idle = await Machine.SpinUntilIdleAsync();
+            if (!idle.Successful) return idle;
+            var location = currentLocation + CurrentComponentPackage.PickOffset;
             Machine.SendCommand(location.ToGCode());
-
-            if (CurrentComponentPackage == null && CurrentComponent.ComponentPackage != null)
-            {
-                CurrentComponentPackage = CurrentComponent.ComponentPackage.Value;
-            }
-
-            return Task.FromResult(InvokeResult.Success);
+            return await Machine.SpinUntilIdleAsync();
         }
 
         public Task<InvokeResult> SetVisionProfile()
