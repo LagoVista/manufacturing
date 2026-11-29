@@ -501,7 +501,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     var pickup = GeometryPoint(GeometryTarget.Pickup);
                     var rotation = GetRail()?.Rotation?.Value;
                     return pickup.Successful && rotation.HasValue &&
-                        AutoFeederPlacementMath.TryTapeHoleApproach(pickup.Result, rotation.Value, out var hole)
+                        AutoFeederPlacementMath.TryTapeHoleApproach(pickup.Result, rotation.Value, CurrentComponentPackage, out var hole)
                         ? InvokeResult<Point2D<double>>.Create(hole)
                         : InvokeResult<Point2D<double>>.FromError("Tape-hole approach unavailable for this rail or pickup.");
                 default: return UseCalculatedGeometry ? FindNominalGeometry(true) : FindPickLocation();
@@ -591,7 +591,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 BoardRigidTransform.Valid(feeder.TapeCalibrationFiducialOffset) &&
                 BoardRigidTransform.Valid(feeder.FiducialOffset) &&
                 BoardRigidTransform.Distance(feeder.TapeCalibrationFiducialOffset,feeder.FiducialOffset)<0.000001 &&
-                feeder.TapeCalibrationRailRotation==GetRail()?.Rotation?.Value;
+                feeder.TapeCalibrationRailRotation==GetRail()?.Rotation?.Value &&
+                SavedPickupPhaseMatches(feeder);
+
+        private bool SavedPickupPhaseMatches(AutoFeeder feeder)
+        {
+            var rotation=GetRail()?.Rotation?.Value;
+            var origin=GetCurrentFeederOrigin();
+            if(!rotation.HasValue || !origin.Successful || CurrentComponent?.Id!=feeder.Component?.Id) return false;
+            var landmark=origin.Result+feeder.FiducialOffset;
+            return AutoFeederPlacementMath.MatchesPickupPhase(landmark+feeder.TapeHoleOffset,
+                landmark+feeder.PickOffset,rotation.Value,CurrentComponentPackage,Machine.Settings.WorkAreaSize);
+        }
 
         // Cloud models are deployed; full landmark-first calibration is the normal path.
         private bool _sessionOnlyCalibration=false;
@@ -643,7 +654,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             if(!ProposedPickupValid() || !_proposalRotation.HasValue ||
                 !AutoFeederPlacementMath.TryVerifiedPickupOffsets(_proposalLandmark,_measuredTapeHole,_verifiedPocket,
-                    _proposalRotation.Value,machine.Settings.WorkAreaSize,out _,out _))
+                    _proposalRotation.Value,CurrentComponentPackage,machine.Settings.WorkAreaSize,out _,out _))
                 throw new InvalidOperationException("No verified session pickup geometry.");
             var prior=SessionCalibrationValid(machine,feeder,_sessionTapeCalibration)?_sessionTapeCalibration:null;
             _sessionTapeCalibration=new SessionTapeCalibration
@@ -821,6 +832,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 await MeasureTapeHoleAsync(true,true,Check,calculateAfterCenter:true);
                 Check();
                 if (!ProposedPickupValid()) throw new InvalidOperationException("No verified tape-hole pickup proposal.");
+                await ResolvePickupPhaseAsync(machine,Check);
+                Check();
                 await NavigateGeometryAsync(GeometryTarget.ProposedPickup,true,Check);
                 Check();
                 await CenterPocketAsync(true,Check,session:sessionOnly?_sessionTapeCalibration:null,sessionOnly:sessionOnly);
@@ -1006,7 +1019,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if(machine.AreSettingsLocked || !ProposedPickupValid() ||
                 !_proposalRotation.HasValue ||
                 !AutoFeederPlacementMath.TryVerifiedPickupOffsets(_proposalLandmark,_measuredTapeHole,_verifiedPocket,
-                    _proposalRotation.Value,machine.Settings.WorkAreaSize,out var holeOffset,out var pickupOffset))
+                    _proposalRotation.Value,CurrentComponentPackage,machine.Settings.WorkAreaSize,out var holeOffset,out var pickupOffset))
                 throw new InvalidOperationException("Verified pickup geometry or settings permission unavailable.");
             await PlacementIdleAsync(machine,feeder);
             var identity=await PhotonFeederViewModel.VerifyFeederIdentityAsync((byte)feeder.Slot,feeder.FeederId);
@@ -1092,7 +1105,49 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             public PocketGeometryMismatchException(string message) : base(message) { }
         }
 
-        private async Task CenterPocketAsync(bool inSequence=false, Action sequenceCheck=null, bool validateOnly=false, SessionTapeCalibration session=null,bool sessionOnly=false)
+        private sealed class PocketNotObservedException : InvalidOperationException
+        {
+            public PocketNotObservedException() : base("No fresh stable pocket within the bounded pickup region.") { }
+        }
+
+        private async Task ResolvePickupPhaseAsync(IMachine machine,Action check)
+        {
+            if(!_proposalRotation.HasValue ||
+                !AutoFeederPlacementMath.TryPickupCandidates(_measuredTapeHole,_proposalRotation.Value,
+                    CurrentComponentPackage,machine.Settings.WorkAreaSize,out var candidates))
+                throw new InvalidOperationException("Cannot calculate package pickup phases.");
+            if(candidates.Length==1) return; // Keep the proven 4 mm path unchanged.
+            Point2D<double> selected=null;
+            foreach(var candidate in candidates.OrderBy(p=>BoardRigidTransform.Distance(p,_proposalNominal)))
+            {
+                check();
+                _proposedPickup=candidate;
+                PlacementStatus=$"Checking pocket phase at {FormatGeometry(candidate)}.";
+                await NavigateGeometryAsync(GeometryTarget.ProposedPickup,true,check);
+                try
+                {
+                    await CenterPocketAsync(true,check,probeOnly:true);
+                }
+                catch(PocketNotObservedException)
+                {
+                    // A timeout is not proof that a pocket is empty. Only a
+                    // positively verified candidate may be selected.
+                    continue;
+                }
+                check();
+                if(_verifiedPocket==null)
+                    throw new InvalidOperationException("Pocket phase evidence unavailable.");
+                if(selected!=null)
+                    throw new InvalidOperationException("Both pocket phases detected. Inspect the tape and retry; nothing saved.");
+                selected=candidate;
+            }
+            if(selected==null)
+                throw new InvalidOperationException("Neither pocket phase could be verified. Inspect the tape and vision profile.");
+            _proposedPickup=selected;
+            PlacementStatus=$"Pocket phase selected at {FormatGeometry(selected)}. Verifying final pickup.";
+        }
+
+        private async Task CenterPocketAsync(bool inSequence=false, Action sequenceCheck=null, bool validateOnly=false, SessionTapeCalibration session=null,bool sessionOnly=false,bool probeOnly=false)
         {
             if (!inSequence && (!CanNavigateGeometry() || !ProposedPickupValid())) return;
             sequenceCheck?.Invoke();
@@ -1183,7 +1238,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             { observation=latest; break; }
                             await Task.Delay(50);
                         }
-                        if(observation==null) throw new InvalidOperationException("No fresh stable pocket within the bounded pickup region.");
+                        if(observation==null) throw new PocketNotObservedException();
                         var after=await machine.GetCurrentLocationAsync(5000);
                         Check(); light.ThrowIfInvalid();
                         var current=capture.LatestPocketCalibration;
@@ -1193,6 +1248,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             Math.Abs(current.OffsetXpx-observation.OffsetXpx)/scale>0.075 ||
                             Math.Abs(current.OffsetYpx-observation.OffsetYpx)/scale>0.075)
                             throw new InvalidOperationException("Pocket observation changed before correction.");
+                        if(probeOnly)
+                        {
+                            _verifiedPocket=target; // Fresh, bounded geometry only; no move or presence decision.
+                            return;
+                        }
                         if(residual<=(inSequence ? 0.20 : PocketCalibrationObservation.CenterToleranceMm))
                         {
                             _verifiedPocket=target;
@@ -1392,10 +1452,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     {
                         if (validationHole==null && residual > 0.20)
                             throw new InvalidOperationException($"Tape hole residual {residual:F3} mm exceeds 0.20 mm. Center on Tape Hole again.");
-                        if (!AutoFeederPlacementMath.TryPickupFromTapeHole(hole, rotation.Value, machine.Settings.WorkAreaSize, out var pickup))
-                            throw new InvalidOperationException("Proposed pickup outside work area.");
+                        if (!AutoFeederPlacementMath.TryPickupCandidates(hole, rotation.Value, CurrentComponentPackage,
+                            machine.Settings.WorkAreaSize, out var candidates))
+                            throw new InvalidOperationException("Missing package tape geometry or proposed pickup outside work area.");
                         _measuredTapeHole = hole;
-                        _proposedPickup = pickup;
+                        _proposedPickup = candidates.OrderBy(p=>BoardRigidTransform.Distance(p,nominal.Result)).First();
                         _proposalNominal = new Point2D<double>(nominal.Result.X, nominal.Result.Y);
                         _proposalLandmark = new Point2D<double>(landmark.Result.X, landmark.Result.Y);
                         _proposalMachine = machine;
@@ -1581,9 +1642,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private bool TryPocketPitch(out double pitch)
         {
             pitch=0;
-            if (!ValidCurrent || CurrentComponentPackage?.TapePitch==null ||
-                CurrentComponent?.Id!=Current.Component?.Id || Current.Component==null) return false;
-            pitch=CurrentComponentPackage.TapePitch.ToDouble();
+            if (!ValidCurrent || CurrentComponent?.Id!=Current.Component?.Id || Current.Component==null ||
+                CurrentComponentPackage==null) return false;
+            pitch=CurrentComponentPackage.CustomTapePitch??CurrentComponentPackage.SpacingX??0;
             return BoardRigidTransform.Finite(pitch) && pitch>0 &&
                 LagoVista.PickAndPlace.LumenSupport.PhotonProtocolHandler.TryEncodeDistance(pitch,out _);
         }
@@ -1638,12 +1699,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
         public Task<InvokeResult> InitializeFeederAsync() => !ValidCurrent ? Task.FromResult(InvokeResult.FromError("No valid feeder selected.")) :
             PhotonFeederViewModel.InitializeFeederAsync((byte)Current.Slot, Current.FeederId);
-        public Task<InvokeResult> AdvanceFeedAsync() => !ValidCurrent || CurrentComponentPackage?.TapePitch == null || CurrentComponent?.Id != Current.Component?.Id
+        public Task<InvokeResult> AdvanceFeedAsync() => !TryPocketPitch(out var pitch)
             ? Task.FromResult(InvokeResult.FromError("Valid feeder and assigned component pitch required."))
-            : PhotonFeederViewModel.AdvanceFeed((byte)Current.Slot, CurrentComponentPackage.TapePitch.ToDouble(), Current.FeederId);
-        public Task<InvokeResult> RetractFeedAsync() => !ValidCurrent || CurrentComponentPackage?.TapePitch == null || CurrentComponent?.Id != Current.Component?.Id
+            : PhotonFeederViewModel.AdvanceFeed((byte)Current.Slot,pitch,Current.FeederId);
+        public Task<InvokeResult> RetractFeedAsync() => !TryPocketPitch(out var pitch)
             ? Task.FromResult(InvokeResult.FromError("Valid feeder and assigned component pitch required."))
-            : PhotonFeederViewModel.RetractFeed((byte)Current.Slot, CurrentComponentPackage.TapePitch.ToDouble(), Current.FeederId);
+            : PhotonFeederViewModel.RetractFeed((byte)Current.Slot,pitch,Current.FeederId);
 
         public InvokeResult<Point2D<double>> FindFeederFiducial(string autoFeederId)
         {

@@ -36,48 +36,74 @@ namespace LagoVista.PickAndPlace.Models
             return true;
         }
 
-        // V1: 0805 on standard 8 mm tape, with the sprocket row left of
-        // the pocket on the front (zero-rotation) rail. Choose the hole
-        // toward machine +Y, then rotate both offsets for the rear rail.
-        // This is an approach estimate, not a measured tape reference.
-        public static bool TryTapeHoleApproach(Point2D<double> pickup, FeederRotations rotation,
-            out Point2D<double> hole)
+        public const double SprocketPitchMm=4.0;
+
+        public static bool TryTapeGeometry(ComponentPackage package,out double pitch,out double along,out double across)
         {
-            hole = null;
-            if (!BoardRigidTransform.Valid(pickup) ||
-                (rotation != FeederRotations.Zero && rotation != FeederRotations.OneEighty))
-                return false;
-            var sign = rotation == FeederRotations.Zero ? 1 : -1;
-            hole = new Point2D<double>(pickup.X - sign * 3.5, pickup.Y + sign * 2.0);
+            pitch=along=across=0;
+            if(package==null || !package.TapeWidth.HasValue) return false;
+            pitch=package.CustomTapePitch??package.SpacingX??0;
+            along=package.XOffsetFromReferenceHole??2.0;
+            across=package.YOffsetFromReferenceHole??
+                (package.TapeWidth.Value/2-(package.HolesOnBothSideOfTape?1.8:0.5));
+            return BoardRigidTransform.Finite(pitch) && pitch>0 &&
+                BoardRigidTransform.Finite(along) && BoardRigidTransform.Finite(across) && across>0 &&
+                across<package.TapeWidth.Value;
+        }
+
+        // Existing strip feeder convention: package X along tape, Y across.
+        public static bool TryTapeHoleApproach(Point2D<double> pickup, FeederRotations rotation,
+            ComponentPackage package,out Point2D<double> hole)
+        {
+            hole=null;
+            if(!BoardRigidTransform.Valid(pickup) || !TryTapeGeometry(package,out _,out var along,out var across) ||
+                (rotation!=FeederRotations.Zero && rotation!=FeederRotations.OneEighty)) return false;
+            var sign=rotation==FeederRotations.Zero?1:-1;
+            hole=new Point2D<double>(pickup.X-sign*across,pickup.Y+sign*along);
             return BoardRigidTransform.Valid(hole);
         }
 
-        // Inverse of the V1 approach: choose the pocket on the same phase
-        // as the original nominal pickup. A centered hole is not proof of presence.
-        public static bool TryPickupFromTapeHole(Point2D<double> hole, FeederRotations rotation,
-            Point2D<double> workArea, out Point2D<double> pickup)
+        // Candidate on the nominal phase, then the other side of the same
+        // hole for pitches larger than the 4 mm sprocket spacing.
+        // Do not double the nominal 2 mm offset for 8 mm component pitch.
+        public static bool TryPickupCandidates(Point2D<double> hole,FeederRotations rotation,
+            ComponentPackage package,Point2D<double> workArea,out Point2D<double>[] candidates)
         {
-            pickup = null;
-            if (!BoardRigidTransform.InWorkArea(hole, workArea) ||
-                (rotation != FeederRotations.Zero && rotation != FeederRotations.OneEighty))
-                return false;
-            var sign = rotation == FeederRotations.Zero ? 1 : -1;
-            var candidate = new Point2D<double>(hole.X + sign * 3.5, hole.Y - sign * 2.0);
-            if (!BoardRigidTransform.InWorkArea(candidate, workArea)) return false;
-            pickup = candidate;
+            candidates=null;
+            if(!BoardRigidTransform.InWorkArea(hole,workArea) ||
+                !TryTapeGeometry(package,out var pitch,out var along,out var across) ||
+                (rotation!=FeederRotations.Zero && rotation!=FeederRotations.OneEighty)) return false;
+            var sign=rotation==FeederRotations.Zero?1:-1;
+            var first=new Point2D<double>(hole.X+sign*across,hole.Y-sign*along);
+            if(!BoardRigidTransform.InWorkArea(first,workArea)) return false;
+            if(pitch<=SprocketPitchMm)
+            {
+                candidates=new[]{first};
+                return true;
+            }
+            var second=new Point2D<double>(first.X,first.Y+sign*SprocketPitchMm);
+            if(!BoardRigidTransform.InWorkArea(second,workArea)) return false;
+            candidates=new[]{first,second};
             return true;
         }
 
-        // Saved reference and pickup must agree with the selected V1 pocket phase.
-        public static bool TryVerifiedPickupOffsets(Point2D<double> landmark, Point2D<double> hole,
-            Point2D<double> pocket, FeederRotations rotation, Point2D<double> workArea,
-            out Point2D<double> holeOffset, out Point2D<double> pickupOffset)
+        public static bool MatchesPickupPhase(Point2D<double> hole,Point2D<double> pocket,
+            FeederRotations rotation,ComponentPackage package,Point2D<double> workArea)
         {
-            holeOffset = pickupOffset = null;
-            if (!BoardRigidTransform.InWorkArea(landmark,workArea) ||
-                !BoardRigidTransform.InWorkArea(pocket,workArea) ||
-                !TryPickupFromTapeHole(hole,rotation,workArea,out var expected) ||
-                BoardRigidTransform.Distance(expected,pocket)>1.0) return false;
+            if(!BoardRigidTransform.InWorkArea(pocket,workArea) ||
+                !TryPickupCandidates(hole,rotation,package,workArea,out var candidates)) return false;
+            foreach(var candidate in candidates)
+                if(BoardRigidTransform.Distance(candidate,pocket)<=1.0) return true;
+            return false;
+        }
+
+        public static bool TryVerifiedPickupOffsets(Point2D<double> landmark,Point2D<double> hole,
+            Point2D<double> pocket,FeederRotations rotation,ComponentPackage package,Point2D<double> workArea,
+            out Point2D<double> holeOffset,out Point2D<double> pickupOffset)
+        {
+            holeOffset=pickupOffset=null;
+            if(!BoardRigidTransform.InWorkArea(landmark,workArea) ||
+                !MatchesPickupPhase(hole,pocket,rotation,package,workArea)) return false;
             holeOffset=hole-landmark;
             pickupOffset=pocket-landmark;
             return BoardRigidTransform.Valid(holeOffset) && BoardRigidTransform.Valid(pickupOffset);

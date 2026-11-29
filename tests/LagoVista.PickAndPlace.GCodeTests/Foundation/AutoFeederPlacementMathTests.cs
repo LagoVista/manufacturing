@@ -1,4 +1,5 @@
 using LagoVista.Core.Models.Drawing;
+using LagoVista.Core.Models;
 using LagoVista.Manufacturing.Models;
 using LagoVista.PickAndPlace.Models;
 using NUnit.Framework;
@@ -7,6 +8,8 @@ namespace LagoVista.PickAndPlace.GCodeTests
 {
     public class AutoFeederPlacementMathTests
     {
+        private static ComponentPackage Package(TapeSizes size=TapeSizes.EightMM,TapePitches pitch=TapePitches.FourMM)
+            => new ComponentPackage { TapeSize=EntityHeader<TapeSizes>.Create(size),TapePitch=EntityHeader<TapePitches>.Create(pitch) };
         [TestCase(FeederRotations.Zero, 130)]
         [TestCase(FeederRotations.OneEighty, 70)]
         public void UsesRailPitchAndDirection(FeederRotations rotation, double expected)
@@ -75,7 +78,7 @@ namespace LagoVista.PickAndPlace.GCodeTests
         [TestCase(FeederRotations.OneEighty, 103.5, 18.0)]
         public void TapeHoleApproachUsesV1PocketGeometryAndRailRotation(FeederRotations rotation, double x, double y)
         {
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(new Point2D<double>(100, 20), rotation, out var hole), Is.True);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(new Point2D<double>(100, 20), rotation, Package(), out var hole), Is.True);
             Assert.That(hole.X, Is.EqualTo(x));
             Assert.That(hole.Y, Is.EqualTo(y));
         }
@@ -85,9 +88,10 @@ namespace LagoVista.PickAndPlace.GCodeTests
         public void MeasuredTapeHolePredictsSamePhasePickup(FeederRotations rotation)
         {
             var nominal = new Point2D<double>(100, 20);
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(nominal, rotation, out var hole), Is.True);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(nominal, rotation, Package(), out var hole), Is.True);
             var measured = new Point2D<double>(hole.X + 0.3, hole.Y - 0.7);
-            Assert.That(AutoFeederPlacementMath.TryPickupFromTapeHole(measured, rotation, new Point2D<double>(200,200), out var pickup), Is.True);
+            Assert.That(AutoFeederPlacementMath.TryPickupCandidates(measured, rotation, Package(), new Point2D<double>(200,200), out var candidates), Is.True);
+            var pickup=candidates[0];
             Assert.That(pickup.X, Is.EqualTo(100.3).Within(.00001));
             Assert.That(pickup.Y, Is.EqualTo(19.3).Within(.00001));
         }
@@ -95,15 +99,15 @@ namespace LagoVista.PickAndPlace.GCodeTests
         [Test]
         public void TapeHolePickupRejectsOutsideWorkArea()
         {
-            Assert.That(AutoFeederPlacementMath.TryPickupFromTapeHole(new Point2D<double>(99, 20), FeederRotations.Zero, new Point2D<double>(100,100), out _), Is.False);
-            Assert.That(AutoFeederPlacementMath.TryPickupFromTapeHole(null, FeederRotations.Zero, new Point2D<double>(100,100), out _), Is.False);
+            Assert.That(AutoFeederPlacementMath.TryPickupCandidates(new Point2D<double>(99, 20), FeederRotations.Zero, Package(), new Point2D<double>(100,100), out _), Is.False);
+            Assert.That(AutoFeederPlacementMath.TryPickupCandidates(null, FeederRotations.Zero, Package(), new Point2D<double>(100,100), out _), Is.False);
         }
 
         [Test]
         public void TapeHoleApproachRejectsUnsupportedRotationAndInvalidPickup()
         {
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(new Point2D<double>(100, 20), FeederRotations.Ninety, out _), Is.False);
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(null, FeederRotations.Zero, out _), Is.False);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(new Point2D<double>(100, 20), FeederRotations.Ninety, Package(), out _), Is.False);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleApproach(null, FeederRotations.Zero, Package(), out _), Is.False);
         }
 
         [Test]
@@ -124,19 +128,46 @@ namespace LagoVista.PickAndPlace.GCodeTests
         {
             Assert.That(AutoFeederPlacementMath.TryVerifiedPickupOffsets(
                 new Point2D<double>(20,30),new Point2D<double>(16.5,12),
-                new Point2D<double>(20.1,10),FeederRotations.Zero,new Point2D<double>(100,100),
+                new Point2D<double>(20.1,10),FeederRotations.Zero,Package(),new Point2D<double>(100,100),
                 out var hole,out var pickup),Is.True);
             Assert.That(hole.X,Is.EqualTo(-3.5).Within(.001));
             Assert.That(hole.Y,Is.EqualTo(-18).Within(.001));
             Assert.That(pickup.X,Is.EqualTo(.1).Within(.001));
             Assert.That(pickup.Y,Is.EqualTo(-20).Within(.001));
         }
+        [TestCase(FeederRotations.Zero,105.5,18,22)]
+        [TestCase(FeederRotations.OneEighty,94.5,22,18)]
+        public void TwelveMmEightPitchHasTwoPhases(FeederRotations rotation,double x,double y1,double y2)
+        {
+            var package=Package(TapeSizes.TwelveMM,TapePitches.EightMM);
+            var area=new Point2D<double>(200,200);
+            var hole=new Point2D<double>(100,20);
+            Assert.That(AutoFeederPlacementMath.TryPickupCandidates(hole,rotation,package,area,out var points),Is.True);
+            Assert.That(points.Length,Is.EqualTo(2));
+            Assert.That(points[0].X,Is.EqualTo(x)); Assert.That(points[0].Y,Is.EqualTo(y1));
+            Assert.That(points[1].X,Is.EqualTo(x)); Assert.That(points[1].Y,Is.EqualTo(y2));
+            Assert.That(AutoFeederPlacementMath.MatchesPickupPhase(hole,points[1],rotation,package,area),Is.True);
+            Assert.That(AutoFeederPlacementMath.MatchesPickupPhase(hole,new Point2D<double>(x,20),rotation,package,area),Is.False);
+        }
+
+        [Test]
+        public void PackageOffsetsAndCustomPitchOverrideDefaults()
+        {
+            var package=Package(TapeSizes.TwelveMM,TapePitches.FourMM);
+            package.CustomTapePitch=8; package.XOffsetFromReferenceHole=1; package.YOffsetFromReferenceHole=5.3;
+            Assert.That(AutoFeederPlacementMath.TryTapeGeometry(package,out var pitch,out var along,out var across),Is.True);
+            Assert.That(pitch,Is.EqualTo(8)); Assert.That(along,Is.EqualTo(1)); Assert.That(across,Is.EqualTo(5.3));
+            Assert.That(AutoFeederPlacementMath.TryPickupCandidates(new Point2D<double>(20,20),FeederRotations.Zero,package,
+                new Point2D<double>(100,100),out var points),Is.True);
+            Assert.That(points[0].Y,Is.EqualTo(19)); Assert.That(points[1].Y,Is.EqualTo(23));
+            Assert.That(AutoFeederPlacementMath.TryTapeGeometry(new ComponentPackage(),out _,out _,out _),Is.False);
+        }
         [Test]
         public void VerifiedPickupOffsetsRejectAdjacentPocket()
         {
             Assert.That(AutoFeederPlacementMath.TryVerifiedPickupOffsets(
                 new Point2D<double>(20,30),new Point2D<double>(16.5,12),
-                new Point2D<double>(20,14),FeederRotations.Zero,new Point2D<double>(100,100),
+                new Point2D<double>(20,14),FeederRotations.Zero,Package(),new Point2D<double>(100,100),
                 out _,out _),Is.False);
         }
     }
