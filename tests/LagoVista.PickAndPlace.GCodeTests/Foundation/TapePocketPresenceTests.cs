@@ -127,6 +127,28 @@ namespace LagoVista.PickAndPlace.GCodeTests
         }
 
         [Test]
+        public void LivePreviewDiagnosticsIdentifyOverlapMismatchAndUnstableAppearance()
+        {
+            Assert.That(TapePocketPresence.DescribeMatch(S(.5),S(.5),null),Does.Contain("Both compatible references"));
+            Assert.That(TapePocketPresence.DescribeMatch(S(.5),S(.5),S(.45)),Does.Contain("References overlap"));
+            var tracker=new LivePocketPresenceTracker();
+            var start=System.DateTimeOffset.UtcNow;
+            PocketPresenceDecision Observe(int n,double value)=>tracker.Observe(
+                new PocketCalibrationObservation(1,start.AddMilliseconds(n*100),"camera","profile",100,0,0,5,null,S(value)),
+                start.AddMilliseconds(n*100),"a",S(.5),S(.2));
+            for(int n=1;n<=3;n++) Observe(n,.35);
+            Assert.That(tracker.Diagnostic,Does.Contain("No confident match"));
+            Assert.That(tracker.Diagnostic,Does.Contain("Match max 0.090"));
+            Assert.That(Observe(4,.5),Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(tracker.Diagnostic,Does.Contain("Unstable appearance"));
+            Observe(5,.5);
+            Assert.That(Observe(6,.5),Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(tracker.Diagnostic,Does.Not.Contain("Unstable appearance"));
+            tracker.Observe(null,start.AddMilliseconds(700),"a",S(.5),S(.2));
+            Assert.That(tracker.Diagnostic,Does.Contain("dropout"));
+        }
+
+        [Test]
         public void RejectsOverlapAndNovelAppearance()
         {
             Assert.That(TapePocketPresence.Evaluate(S(.5),S(.5),S(.45)),Is.EqualTo(PocketPresenceDecision.Ambiguous));

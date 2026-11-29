@@ -14,6 +14,21 @@ namespace LagoVista.PickAndPlace.Models
         public static double Distance(double[] a,double[] b)
             => Valid(a)&&Valid(b) ? Math.Sqrt(a.Zip(b,(x,y)=>(x-y)*(x-y)).Average()) : double.PositiveInfinity;
 
+        private static double MatchLimit(double separation) => Math.Min(0.09,separation*0.30);
+
+        // Read-only diagnostics use the same distance and thresholds as Evaluate.
+        public static string DescribeMatch(double[] sample,double[] occupied,double[] empty)
+        {
+            if(!Valid(occupied)||!Valid(empty)) return "Both compatible references required.";
+            var separation=Distance(occupied,empty);
+            if(separation<MinimumSeparation)
+                return FormattableString.Invariant($"References overlap: {separation:F3} (min {MinimumSeparation:F3}).");
+            if(!Valid(sample)) return "No usable appearance sample.";
+            var a=Distance(sample,occupied);
+            var b=Distance(sample,empty);
+            return FormattableString.Invariant($"Distance: occupied {a:F3} / empty {b:F3} | Match max {MatchLimit(separation):F3} | Separation {separation:F3}");
+        }
+
         public static PocketPresenceDecision Evaluate(double[] sample,double[] occupied,double[] empty)
         {
             if(!Valid(sample)||!Valid(occupied)||!Valid(empty)) return PocketPresenceDecision.Ambiguous;
@@ -21,7 +36,7 @@ namespace LagoVista.PickAndPlace.Models
             if(separation<MinimumSeparation) return PocketPresenceDecision.Ambiguous;
             var a=Distance(sample,occupied);
             var b=Distance(sample,empty);
-            var limit=Math.Min(0.09,separation*0.30);
+            var limit=MatchLimit(separation);
             if(a<=limit && b>=separation*0.60) return PocketPresenceDecision.Present;
             if(b<=limit && a>=separation*0.60) return PocketPresenceDecision.Empty;
             return PocketPresenceDecision.Ambiguous;
@@ -36,6 +51,7 @@ namespace LagoVista.PickAndPlace.Models
         private long _epoch;
         private DateTimeOffset _lastAt;
         private PocketPresenceDecision _result=PocketPresenceDecision.AwaitingEvidence;
+        public string Diagnostic { get; private set; } = "Waiting for pocket observation.";
 
         public void Reset()
         {
@@ -43,6 +59,7 @@ namespace LagoVista.PickAndPlace.Models
             _context=null;
             _lastAt=default;
             _result=PocketPresenceDecision.AwaitingEvidence;
+            Diagnostic="Waiting for pocket observation.";
         }
 
         public PocketPresenceDecision Observe(PocketCalibrationObservation frame,DateTimeOffset now,
@@ -62,8 +79,12 @@ namespace LagoVista.PickAndPlace.Models
                     _context==context && _lastAt!=default && now>=_lastAt &&
                     now-_lastAt<=DropoutGrace &&
                     (_result==PocketPresenceDecision.Present || _result==PocketPresenceDecision.Empty))
+                {
+                    Diagnostic="Brief observation dropout; holding last live result.";
                     return _result;
+                }
                 Reset();
+                Diagnostic=TapePocketPresence.DescribeMatch(null,occupied,empty);
                 return frame!=null && now-frame.CapturedAtUtc<=PocketPresenceObservationPolicy.MaximumFrameAge &&
                     frame.CapturedAtUtc<=now ? PocketPresenceDecision.Ambiguous : PocketPresenceDecision.CameraUnavailable;
             }
@@ -71,6 +92,7 @@ namespace LagoVista.PickAndPlace.Models
             if(frame.CapturedAtUtc<=_lastAt && now-_lastAt>DropoutGrace)
             {
                 _samples.Clear();
+                Diagnostic="Camera observation is no longer fresh.";
                 return _result=PocketPresenceDecision.CameraUnavailable;
             }
             if(_context!=context || _epoch!=frame.Epoch ||
@@ -84,11 +106,19 @@ namespace LagoVista.PickAndPlace.Models
             _lastAt=frame.CapturedAtUtc;
             _samples.Add(frame.Appearance);
             if(_samples.Count>3) _samples.RemoveAt(0);
-            if(_samples.Count<3) return _result=PocketPresenceDecision.AwaitingEvidence;
+            var match=TapePocketPresence.DescribeMatch(frame.Appearance,occupied,empty);
+            if(_samples.Count<3)
+            {
+                Diagnostic=$"{match} | Acquiring {_samples.Count}/3";
+                return _result=PocketPresenceDecision.AwaitingEvidence;
+            }
             var first=TapePocketPresence.Evaluate(_samples[0],occupied,empty);
-            _result=_samples.All(a=>_samples.All(b=>TapePocketPresence.Distance(a,b)<=0.045)) &&
-                _samples.All(a=>TapePocketPresence.Evaluate(a,occupied,empty)==first)
-                ? first : PocketPresenceDecision.Ambiguous;
+            var spread=_samples.Max(a=>_samples.Max(b=>TapePocketPresence.Distance(a,b)));
+            var agree=_samples.All(a=>TapePocketPresence.Evaluate(a,occupied,empty)==first);
+            _result=spread<=0.045 && agree ? first : PocketPresenceDecision.Ambiguous;
+            Diagnostic=FormattableString.Invariant($"{match} | Spread {spread:F3} (max 0.045)")+
+                (spread>0.045 ? " | Unstable appearance" : !agree ? " | Frames disagree" :
+                    first==PocketPresenceDecision.Ambiguous ? " | No confident match" : "");
             return _result;
         }
     }

@@ -93,6 +93,7 @@
    </Style></TextBlock.Style>
   </TextBlock>
   <TextBlock Text="{Binding PocketReferenceStatus}" Foreground="#C9D8E7" FontSize="12" TextWrapping="Wrap"/>
+  <TextBlock Text="{Binding LivePocketPresenceDiagnostic}" Foreground="#A7B9CD" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
  </StackPanel>
 </Border>
     <Border Grid.Row="1" Background="#101721" BorderBrush="#35475A" BorderThickness="1" CornerRadius="8" ClipToBounds="True">

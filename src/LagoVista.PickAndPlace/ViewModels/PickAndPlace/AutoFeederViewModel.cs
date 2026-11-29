@@ -1117,6 +1117,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             PocketPresenceStatus="Not validated";
             _livePresence.Reset();
             LivePocketPresenceStatus="No pocket detected";
+            LivePocketPresenceDiagnostic=_livePresence.Diagnostic;
             if(clearReferences) PocketReferenceStatus="Validate or teach to check references.";
         }
         private void ShowVerifiedPresence()
@@ -1137,6 +1138,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             private set => Set(ref _livePocketPresenceStatus,value);
         }
 
+        private string _livePocketPresenceDiagnostic="Waiting for pocket observation.";
+        public string LivePocketPresenceDiagnostic
+        {
+            get => _livePocketPresenceDiagnostic;
+            private set => Set(ref _livePocketPresenceDiagnostic,value);
+        }
+
         public void RefreshLivePocketPresence()
         {
             var machine=Machine;
@@ -1152,6 +1160,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 _livePresence.Reset();
                 LivePocketPresenceStatus=PlacementBusy || machine?.Busy==true ? "Observing..." : "No pocket detected";
+                LivePocketPresenceDiagnostic=_livePresence.Diagnostic;
                 return;
             }
 
@@ -1163,6 +1172,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 _livePresence.Reset();
                 LivePocketPresenceStatus="No pocket detected";
+                LivePocketPresenceDiagnostic=_livePresence.Diagnostic;
                 return;
             }
 
@@ -1188,6 +1198,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             var state=_livePresence.Observe(observation,DateTimeOffset.UtcNow,
                 feeder.Id+"|"+context,reference.Occupied,reference.Empty);
+            LivePocketPresenceDiagnostic=_livePresence.Diagnostic;
             LivePocketPresenceStatus=state==PocketPresenceDecision.Present ? "Occupied" :
                 state==PocketPresenceDecision.Empty ? "Empty" :
                 state==PocketPresenceDecision.Ambiguous ? "Unknown" :
