@@ -644,6 +644,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             public FeederRotations? Rotation;
             public Point2D<double> Landmark,BaselinePickup,Hole,Pickup;
             public string PresenceContext;
+            public PocketPresenceDecision Presence;
             public double[] Occupied,Empty;
         }
         private SessionTapeCalibration _sessionTapeCalibration;
@@ -872,14 +873,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     {
                         var result=_verifiedPresence==PocketPresenceDecision.Present ? "READY TO PICK — occupied" :
                             _verifiedPresence==PocketPresenceDecision.Empty ? "POCKET EMPTY — three advances exhausted" :
-                            "PRESENCE UNKNOWN — no automatic advance";
+                            "READY TO PICK — presence unknown; verify pickup with vacuum";
                         PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}{result} | Pocket correction {FormatGeometry(_verifiedPocket-expectedPickup)} mm (not saved) | Advances: {advances}/3 | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
                     }
                     validated=new SessionTapeCalibration
                     {
                         Machine=machine,Feeder=feeder,ComponentId=feeder.Component?.Id,PackageId=package.PackageId,
                         FeederId=feeder.FeederId,Slot=feeder.Slot,Generation=generation,Rotation=GetRail()?.Rotation?.Value,
-                        Landmark=landmark.Result,BaselinePickup=pickup.Result,Hole=measuredHole,Pickup=_verifiedPocket
+                        Landmark=landmark.Result,BaselinePickup=pickup.Result,Hole=measuredHole,Pickup=_verifiedPocket,
+                        Presence=_verifiedPresence
                     };
                     completed=true;
                     break;
@@ -896,8 +898,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 ClearPickupProposal();
                 if(completed)
                 {
-                    _validatedManualGeometry=validated;
-                    if(!teachOccupied.HasValue) ShowVerifiedPresence();
+                    if(!teachOccupied.HasValue)
+                    {
+                        _validatedManualGeometry=validated;
+                        ShowVerifiedPresence();
+                    }
                 }
                 if(machine?.Connected==true && ReferenceEquals(machine,Machine) && ReferenceEquals(feeder,Current))
                     try { if(completed) machine.TopLightOn=true; else if(!keepPreview) machine.TopLightOn=false; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
@@ -1201,6 +1206,10 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var state=_livePresence.Observe(observation,DateTimeOffset.UtcNow,
                 feeder.Id+"|"+context,reference.Occupied,reference.Empty);
             LivePocketPresenceDiagnostic=_livePresence.Diagnostic;
+            // Live Empty can revoke a prior ready state, but the preview never
+            // creates pickup authorization from unverified geometry.
+            if(state==PocketPresenceDecision.Empty && _validatedManualGeometry!=null)
+                _validatedManualGeometry.Presence=PocketPresenceDecision.Empty;
             LivePocketPresenceStatus=state==PocketPresenceDecision.Present ? "Occupied" :
                 state==PocketPresenceDecision.Empty ? "Empty" :
                 state==PocketPresenceDecision.Ambiguous ? "Unknown" :
@@ -1219,7 +1228,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private static string PresenceSummary(PocketPresenceDecision value)
             => value==PocketPresenceDecision.Present ? "PART PRESENT (supervised validation)" :
-                value==PocketPresenceDecision.Empty ? "POCKET EMPTY - report only" : "PRESENCE UNKNOWN - no pickup authorized";
+                value==PocketPresenceDecision.Empty ? "POCKET EMPTY - do not pick" : "PRESENCE UNKNOWN - advisory; verify pickup with vacuum";
 
         private bool _teachComponentOnly;
         public bool TeachComponentOnly
@@ -2809,6 +2818,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         protected override bool ManualFeederReady => !PlacementBusy && !PhotonFeederViewModel.IsBusBusy;
         public override string ManualSourceDescription => Current == null ? "No auto feeder selected" : $"Slot {Current.Slot}: {Current.Name}";
+
+        protected override InvokeResult<Point2D<double>> ResolveManualPickupPocket()
+        {
+            if(!ValidCurrent || Current.Component?.Id!=CurrentComponent?.Id || ConfiguredFeedUncertain)
+                return InvokeResult<Point2D<double>>.FromError("Select the assigned feeder and resolve any feed error.");
+            var validated=_validatedManualGeometry;
+            if(!SessionCalibrationValid(Machine,Current,validated))
+                return InvokeResult<Point2D<double>>.FromError("Validate the feeder pocket before pickup.");
+            if(!TapePocketPresence.AllowsSupervisedPickup(true,validated.Presence))
+                return InvokeResult<Point2D<double>>.FromError("Pocket empty or not verified. Validate the feeder before pickup.");
+            return InvokeResult<Point2D<double>>.Create(validated.Pickup);
+        }
 
         protected override InvokeResult<Point2D<double>> ResolveManualPocket()
         {

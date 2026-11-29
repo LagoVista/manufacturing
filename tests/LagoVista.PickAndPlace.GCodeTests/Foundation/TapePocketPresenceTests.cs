@@ -220,6 +220,19 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(TapePocketPresence.DescribeDenseWhitePocket(new double[2,2]),Is.Null);
         }
 
+        [TestCase(false,PocketPresenceDecision.Present,false)]
+        [TestCase(false,PocketPresenceDecision.Ambiguous,false)]
+        [TestCase(true,PocketPresenceDecision.Empty,false)]
+        [TestCase(true,PocketPresenceDecision.Present,true)]
+        [TestCase(true,PocketPresenceDecision.Ambiguous,true)]
+        [TestCase(true,PocketPresenceDecision.CameraUnavailable,false)]
+        [TestCase(true,PocketPresenceDecision.AwaitingEvidence,false)]
+        public void SupervisedPickupRequiresGeometryAndDoesNotRequirePositiveAppearance(
+            bool geometry,PocketPresenceDecision presence,bool expected)
+        {
+            Assert.That(TapePocketPresence.AllowsSupervisedPickup(geometry,presence),Is.EqualTo(expected));
+        }
+
         [Test]
         public void RejectsOverlapAndNovelAppearance()
         {

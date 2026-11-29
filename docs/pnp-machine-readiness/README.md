@@ -22,7 +22,7 @@ Keep this pragmatic: reuse existing models, APIs, WPF tools, vision profiles and
 | [T005](T005.md) | Auto feeder control panel | Accepted / closed |
 | [T006](T006.md) | Auto feeder placement calibration | Operator reports working well; recommend acceptance/closure |
 | [T006.1](T006.1.md) | Workbench feeder discovery and registration | Existing discovery/configuration path works; recommend deferring consolidation |
-| [T007](T007.md) | Auto feeder part location and presence calibration | In progress; final physical acceptance pending (653 headless tests passed) |
+| [T007](T007.md) | Auto feeder part location and presence calibration | Accepted / closed (2026-11-29); job pickup integration deferred |
 | [T007.5](T007.5.md) | Manual part manipulation (job-independent pickup, inspection, return) | Planned — next engineering review |
 | [T008](T008.md) | Part inspection calibration (bottom camera) | Planned |
 | [T009](T009.md) | Part on board calibration | Planned |

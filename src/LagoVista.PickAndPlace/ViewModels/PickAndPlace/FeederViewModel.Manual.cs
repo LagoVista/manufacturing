@@ -122,6 +122,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 : InvokeResult<Point2D<double>>.Create(pocket);
         }
 
+        protected virtual InvokeResult<Point2D<double>> ResolveManualPickupPocket() => ResolveManualPocket();
+
         private MachineToolHead FindCompatibleHead()
         {
             var requiredNozzle = CurrentComponentPackage?.NozzleTip;
@@ -136,9 +138,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return height.HasValue && height.Value!=0 && BoardRigidTransform.Finite(height.Value)?height:null;
         }
 
-        private InvokeResult<ManualPickup> CaptureManualPickup()
+        private InvokeResult<ManualPickup> CaptureManualPickup(bool picking=false)
         {
-            var pocket = ResolveManualPocket();
+            var pocket = picking ? ResolveManualPickupPocket() : ResolveManualPocket();
             if (!pocket.Successful) return InvokeResult<ManualPickup>.FromError(pocket.ErrorMessage);
             var head = FindCompatibleHead();
             if (head == null) return InvokeResult<ManualPickup>.FromError("Install the required nozzle.");
@@ -201,7 +203,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         public Task<InvokeResult> ManualPickAsync() => RunManualAsync("Pick", CanStartManual, async () =>
         {
-            var source = CaptureManualPickup();
+            var source = CaptureManualPickup(picking:true);
             if (!source.Successful) return InvokeResult.FromError(source.ErrorMessage);
             _pickStates = PickStates.Idle;
             _feederOffset = new Point2D<double>();

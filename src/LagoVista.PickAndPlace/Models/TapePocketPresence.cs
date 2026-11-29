@@ -45,6 +45,11 @@ namespace LagoVista.PickAndPlace.Models
             }
             return features;
         }
+        // Verified pocket geometry is mandatory; unknown appearance is advisory.
+        // This does not authorize unattended job motion or bypass vacuum checks.
+        public static bool AllowsSupervisedPickup(bool geometryVerified,PocketPresenceDecision presence) =>
+            geometryVerified && (presence==PocketPresenceDecision.Present || presence==PocketPresenceDecision.Ambiguous);
+
         public static bool Valid(double[] sample) => sample!=null && sample.Length==FeatureCount &&
             sample.All(v=>BoardRigidTransform.Finite(v) && v>=0 && v<=1);
         public static double Distance(double[] a,double[] b)
