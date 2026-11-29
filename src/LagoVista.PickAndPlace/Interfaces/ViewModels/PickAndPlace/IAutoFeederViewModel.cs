@@ -34,7 +34,6 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         RelayCommand SaveRailReferenceCommand { get; }
         bool PlacementBusy { get; }
         bool HasPlacementCandidate { get; }
-        bool ConfiguredTestArmed { get; set; }
         string PlacementStatus { get; }
         ObservableCollection<string> PlacementMessages { get; }
         void ResetPlacementDialog();

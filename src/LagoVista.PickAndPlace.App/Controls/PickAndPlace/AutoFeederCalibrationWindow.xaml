@@ -55,14 +55,12 @@
                           <StackPanel>
                             <TextBlock Text="MANUAL TAPE CONTROL" FontSize="11" FontWeight="Bold" Foreground="#A7D6FF"/>
                             <TextBlock Text="{Binding CurrentComponentPackage.TapePitch, StringFormat='Pitch: {0}'}" FontSize="12" Foreground="#C9D8E7" Margin="0,3"/>
-                            <CheckBox Content="Confirm feeder and safe clearance" IsChecked="{Binding ConfiguredTestArmed, Mode=TwoWay}" Foreground="White" FontSize="12" Margin="0,3,0,6">
-                              <CheckBox.Style><Style TargetType="CheckBox"><Style.Triggers><DataTrigger Binding="{Binding PlacementBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger><DataTrigger Binding="{Binding PhotonFeederViewModel.IsBusBusy}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style></CheckBox.Style>
-                            </CheckBox>
                             <UniformGrid Columns="2">
                               <Button Content="&#x25C0; Back" Command="{Binding BackPocketCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,4,0" ToolTip="Retract one configured component pitch."/>
                               <Button Content="Forward &#x25B6;" Command="{Binding ForwardPocketCommand}" Style="{StaticResource WorkbenchButton}" Margin="4,0,0,0" ToolTip="Advance one configured component pitch."/>
                             </UniformGrid>
                             <Button Content="Initialize feeder" Command="{Binding InitializeFeederCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,5,0,0" FontSize="12" MinHeight="28"/>
+                            <Button Content="Reset feed error" Command="{Binding RecoverFeedCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,5,0,0" FontSize="12" MinHeight="28" Visibility="{Binding ConfiguredFeedUncertain, Converter={StaticResource BoolToVisibilityConverter}}" ToolTip="After inspecting the tape and peel tension, clear the feed error and initialize. No movement is replayed."/>
                             <TextBlock Text="{Binding PhotonFeederViewModel.Status}" Foreground="#C9D8E7" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
                           </StackPanel>
                         </Border>

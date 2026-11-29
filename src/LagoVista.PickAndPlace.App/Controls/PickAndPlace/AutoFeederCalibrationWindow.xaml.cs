@@ -13,7 +13,6 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
         {
             _vm = vm ?? throw new ArgumentNullException(nameof(vm));
             InitializeComponent();
-            _vm.ConfiguredTestArmed = false;
             DataContext = _vm;
         }
 
@@ -36,7 +35,6 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             // Closing a presentation dialog must not erase session tape
             // calibration. Explicitly discard only a pending landmark.
             if (_vm.HasPlacementCandidate) _vm.ResetPlacementDialog();
-            _vm.ConfiguredTestArmed = false;
             if (_vm.TurnOffPreviewLightCommand.CanExecute(null))
                 _vm.TurnOffPreviewLightCommand.Execute(null);
         }

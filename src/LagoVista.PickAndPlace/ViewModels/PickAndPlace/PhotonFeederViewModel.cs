@@ -63,14 +63,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             InitializeCommand = CreatedMachineConnectedCommand(async () => await TestSelectedAsync(FeederCommands.Initialize), CanTest);
             AdvanceCommand = CreatedMachineConnectedCommand(async () => await TestSelectedAsync(FeederCommands.MoveFeedForward), CanMove);
             RetractCommand = CreatedMachineConnectedCommand(async () => await TestSelectedAsync(FeederCommands.MoveFeedBackward), CanMove);
-            ReconcileCommand = CreatedMachineConnectedCommand(() =>
+            ReconcileCommand = CreatedMachineConnectedCommand(async () =>
             {
                 if (!CanResetFeedError()) return;
-                var slot = (byte)SelectedPhotonFeeder.Slot;
-                _uncertain.TryRemove(slot, out _);
-                _initialized.TryRemove(slot, out _);
-                ManualTestArmed = false;
-                Status = $"Slot {slot}: operator confirmed tape reconciliation; initialize again.";
+                var feeder=SelectedPhotonFeeder;
+                await ReconcileFeedAsync((byte)feeder.Slot,feeder.Address);
+                ManualTestArmed=false;
             }, CanResetFeedError);
         }
 
@@ -102,6 +100,26 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private bool CanResetFeedError() => CanTest() && _uncertain.ContainsKey((byte)SelectedPhotonFeeder.Slot);
         private bool CanMove() => CanTest() && PhotonProtocolHandler.TryEncodeDistance(ManualDistance, out _) &&
             IsInitialized((byte)SelectedPhotonFeeder.Slot, SelectedPhotonFeeder.Address);
+
+        public bool IsFeedPositionUncertain(byte slot) => _uncertain.ContainsKey(slot);
+
+        // Explicit recovery after the operator inspects the tape. No physical
+        // move is sent or replayed; verify the actual feeder before clearing.
+        public Task<InvokeResult> ReconcileFeedAsync(byte slot,string id)
+        {
+            if(slot==0 || slot==255 || !PhotonProtocolHandler.IsFeederId(id) || !IsManualIdle() ||
+                !IsFeedPositionUncertain(slot))
+                return Task.FromResult(InvokeResult.FromError("Select the uncertain feeder on an idle Manual machine."));
+            return OnBusAsync($"Reset feed error for slot {slot}",async (machine,generation)=>
+            {
+                var actual=await ReadIdAsync(machine,generation,slot);
+                if(!string.Equals(actual,id,StringComparison.OrdinalIgnoreCase))
+                    return InvokeResult.FromError("Feeder identity mismatch; feed error retained.");
+                _uncertain.TryRemove(slot,out _);
+                _initialized.TryRemove(slot,out _);
+                return InvokeResult.Success;
+            });
+        }
 
         public bool IsInitialized(byte slot, string id) => !_uncertain.ContainsKey(slot) &&
             _initialized.TryGetValue(slot, out var known) && string.Equals(id, known, StringComparison.OrdinalIgnoreCase);

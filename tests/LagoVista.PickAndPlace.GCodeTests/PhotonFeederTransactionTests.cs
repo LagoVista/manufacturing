@@ -175,6 +175,28 @@ namespace LagoVista.PickAndPlace.GCodeTests
         }
 
         [Test]
+        public async Task ExplicitFeedRecoveryVerifiesIdentityWithoutReplayingMovement()
+        {
+            _machine.SetupGet(m => m.Mode).Returns(LagoVista.Manufacturing.Models.OperatingMode.Manual);
+            Assert.That((await _vm.InitializeFeederAsync(Slot, Id)).Successful, Is.True);
+            _respond = request =>
+            {
+                if ((FeederCommands)request[5] == FeederCommands.MoveFeedStatus) Emit(request, 5);
+                else RespondNormally(request);
+            };
+            Assert.That((await _vm.AdvanceFeed(Slot, 4, Id)).Successful, Is.False);
+            Assert.That(_vm.IsFeedPositionUncertain(Slot), Is.True);
+            Assert.That((await _vm.ReconcileFeedAsync(Slot, "FFFFFFFFFFFFFFFFFFFFFFFF")).Successful, Is.False);
+            Assert.That(_vm.IsFeedPositionUncertain(Slot), Is.True);
+            Assert.That((await _vm.ReconcileFeedAsync(Slot, Id)).Successful, Is.True);
+            Assert.That(_vm.IsFeedPositionUncertain(Slot), Is.False);
+            Assert.That(_vm.IsInitialized(Slot, Id), Is.False);
+            _respond = RespondNormally;
+            Assert.That((await _vm.InitializeFeederAsync(Slot, Id)).Successful, Is.True);
+            Assert.That(_sent.Count(c => c == FeederCommands.MoveFeedForward || c == FeederCommands.MoveFeedBackward), Is.EqualTo(1));
+        }
+
+        [Test]
         public async Task NegativeFeedStatusDoesNotConfirmMotion()
         {
             Assert.That((await _vm.InitializeFeederAsync(Slot, Id)).Successful, Is.True);

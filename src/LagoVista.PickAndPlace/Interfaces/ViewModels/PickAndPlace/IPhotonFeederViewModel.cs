@@ -29,6 +29,8 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         double ManualDistance { get; }
         string GetDiscoveryStatus(byte slot);
         bool IsInitialized(byte slot, string id);
+        bool IsFeedPositionUncertain(byte slot);
+        Task<InvokeResult> ReconcileFeedAsync(byte slot, string id);
         RelayCommand IdentifyCommand { get; }
         RelayCommand InitializeCommand { get; }
         RelayCommand AdvanceCommand { get; }

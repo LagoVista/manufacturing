@@ -72,7 +72,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             TurnOffPreviewLightCommand = CreatedMachineConnectedCommand(() => Machine.TopLightOn = false, () => !PlacementBusy);
             GoToPickLocationCommand = CreatedMachineConnectedCommand(GoToPickLocation, () => Current != null && !_placementRunning && !_saving);
 
-            InitializeFeederCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(null), CanTestConfigured);
+            InitializeFeederCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(null), () => CanTestConfigured() && !ConfiguredFeedUncertain);
+            RecoverFeedCommand = CreatedMachineConnectedCommand(async () => await RecoverConfiguredFeedAsync(), () => CanTestConfigured() && ConfiguredFeedUncertain);
             AdvanceFeedCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(true), CanMoveConfigured);
             RetractFeedCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(false), CanMoveConfigured);
             ForwardPocketCommand = CreatedMachineConnectedCommand(async () => await TestConfiguredAsync(true, onePocket:true), CanMovePocket);
@@ -103,8 +104,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private void PhotonFeederViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (Machine == null || !Machine.Connected || Machine.Mode != OperatingMode.Manual ||
-                e.PropertyName == nameof(IPhotonFeederViewModel.SelectedPhotonFeeder)) ConfiguredTestArmed = false;
+            RaisePropertyChanged(nameof(ConfiguredFeedUncertain));
             RaisePropertyChanged(nameof(ConfiguredFeederStatus));
             RaiseCanExecuteChanged();
             if(e.PropertyName == nameof(IPhotonFeederViewModel.SelectedPhotonFeeder))
@@ -267,14 +267,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         protected override void OnMachineDisconnected()
         {
             ClearPlacementCandidate();
-            ConfiguredTestArmed = false;
             base.OnMachineDisconnected();
         }
 
         protected async override void MachineChanged(IMachine machine)
         {
             ClearPlacementCandidate();
-            ConfiguredTestArmed = false;
             if (MachineRepo.HasValidMachine)
             {
                 await LoadFeeders();
@@ -1686,6 +1684,38 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
 
         private bool ValidCurrent => Current != null && Current.Slot > 0 && Current.Slot < 255;
+        public bool ConfiguredFeedUncertain => ValidCurrent && PhotonFeederViewModel.IsFeedPositionUncertain((byte)Current.Slot);
+        public RelayCommand RecoverFeedCommand { get; }
+
+        private async Task RecoverConfiguredFeedAsync()
+        {
+            if(!CanTestConfigured() || !ConfiguredFeedUncertain) return;
+            var machine=Machine;
+            var feeder=Current;
+            _placementRunning=true;
+            RaiseCanExecuteChanged();
+            try
+            {
+                RequirePlacementMachine(machine,feeder);
+                ClearPickupProposal();
+                _sessionTapeCalibration=null;
+                var result=await PhotonFeederViewModel.ReconcileFeedAsync((byte)feeder.Slot,feeder.FeederId);
+                if(!result.Successful) throw new InvalidOperationException(result.ErrorMessage);
+                RequirePlacementMachine(machine,feeder);
+                result=await PhotonFeederViewModel.InitializeFeederAsync((byte)feeder.Slot,feeder.FeederId);
+                if(!result.Successful) throw new InvalidOperationException(result.ErrorMessage);
+                PlacementStatus="Feed error cleared; feeder initialized. Validate tape before pickup.";
+            }
+            catch(Exception ex) { PlacementStatus="Feed recovery stopped: "+ex.Message; }
+            finally
+            {
+                _placementRunning=false;
+                RaisePropertyChanged(nameof(ConfiguredFeedUncertain));
+                RaisePropertyChanged(nameof(ConfiguredFeederStatus));
+                RaiseCanExecuteChanged();
+            }
+        }
+
         public string ConfiguredFeederStatus
         {
             get
@@ -1694,19 +1724,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var found = PhotonFeederViewModel.DiscoveredFeeders.FirstOrDefault(f => f.Slot == Current.Slot);
                 if (found == null) return PhotonFeederViewModel.GetDiscoveryStatus((byte)Current.Slot);
                 if (!string.Equals(found.Address, Current.FeederId, StringComparison.OrdinalIgnoreCase)) return "Mismatched feeder: " + found.Address;
+                if(ConfiguredFeedUncertain) return "Feed completion unconfirmed. Inspect tape/peel, then Reset feed error.";
                 return PhotonFeederViewModel.IsInitialized((byte)Current.Slot, Current.FeederId)
-                    ? "Discovered and initialized" : "Discovered; initialization unknown or tape position uncertain.";
+                    ? "Discovered and initialized" : "Discovered; initialize feeder.";
             }
-        }
-        private bool _configuredTestArmed;
-        public bool ConfiguredTestArmed
-        {
-            get => _configuredTestArmed;
-            set { Set(ref _configuredTestArmed, value); RaiseCanExecuteChanged(); }
         }
         private bool CanTestConfigured() => !ManualSourceLocked && !_placementRunning && !_saving && ValidCurrent && Machine != null && Machine.Connected &&
             Machine.Mode == OperatingMode.Manual && !Machine.IsLocating &&
-            !PhotonFeederViewModel.IsBusBusy && ConfiguredTestArmed &&
+            !PhotonFeederViewModel.IsBusBusy &&
             PhotonFeederViewModel.DiscoveredFeeders.Any(f => f.Slot == Current.Slot && string.Equals(f.Address, Current.FeederId, StringComparison.OrdinalIgnoreCase));
         private bool CanMoveConfigured() => CanTestConfigured() && PhotonFeederViewModel.IsInitialized((byte)Current.Slot, Current.FeederId) &&
             LagoVista.PickAndPlace.LumenSupport.PhotonProtocolHandler.TryEncodeDistance(PhotonFeederViewModel.ManualDistance, out _);
@@ -1761,7 +1786,6 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
             catch(Exception ex)
             {
-                ConfiguredTestArmed=false;
                 PhotonFeederViewModel.Status=ex.Message;
                 PlacementStatus="Feeder operation stopped: "+ex.Message;
             }
@@ -2009,7 +2033,6 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         {
             if (PlacementBusy) return;
             ClearPlacementCandidate();
-            ConfiguredTestArmed = false;
             PlacementMessages.Clear();
             PlacementStatus = "Select a saved feeder, unlock settings and press Calibrate Landmark.";
             RaiseCanExecuteChanged();
@@ -2467,7 +2490,6 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
                 ClearPlacementCandidate();
                 Set(ref _current, value);
-                ConfiguredTestArmed = false;
                 if (!PlacementBusy)
                 {
                     PlacementMessages.Clear();
@@ -2476,6 +2498,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 }
                 _ = LoadNominalGeometryAsync(value);
                 NotifyGeometryChanged();
+                RaisePropertyChanged(nameof(ConfiguredFeedUncertain));
                 RaisePropertyChanged(nameof(ConfiguredFeederStatus));
                 _isEding = true;
                 RaiseCanExecuteChanged();
