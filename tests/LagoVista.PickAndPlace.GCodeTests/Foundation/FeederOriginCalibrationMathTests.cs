@@ -7,6 +7,39 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
     public class FeederOriginCalibrationMathTests
     {
         [Test]
+        public void RepeatCalibrationApproachesSavedOriginOffset()
+        {
+            var calculated = new Point2D<double>(100, 200);
+            var savedOffset = new Point2D<double>(1.25, -0.75);
+
+            var approach = FeederOriginCalibrationMath.ResolveApproachOrigin(
+                calculated, savedOffset);
+
+            Assert.That(approach.X, Is.EqualTo(101.25));
+            Assert.That(approach.Y, Is.EqualTo(199.25));
+            // Resolving the approach must not mutate the nominal baseline used
+            // to calculate a replacement offset after fresh corner evidence.
+            Assert.That(calculated.X, Is.EqualTo(100));
+            Assert.That(calculated.Y, Is.EqualTo(200));
+        }
+
+        [Test]
+        public void FirstCalibrationWithoutSavedOffsetUsesCalculatedOrigin()
+        {
+            var calculated = new Point2D<double>(100, 200);
+
+            var noOffset = FeederOriginCalibrationMath.ResolveApproachOrigin(
+                calculated, null);
+            var zeroOffset = FeederOriginCalibrationMath.ResolveApproachOrigin(
+                calculated, new Point2D<double>(0, 0));
+
+            Assert.That(noOffset.X, Is.EqualTo(100));
+            Assert.That(noOffset.Y, Is.EqualTo(200));
+            Assert.That(zeroOffset.X, Is.EqualTo(100));
+            Assert.That(zeroOffset.Y, Is.EqualTo(200));
+        }
+
+        [Test]
         public void CapturedOffsetIsMeasuredMinusCalculatedOriginNotOldOffset()
         {
             Assert.That(FeederOriginCalibrationMath.TryCalculate(
