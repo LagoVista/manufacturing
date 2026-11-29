@@ -29,14 +29,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private readonly IPhotonProtocolHandler _protocolHandler;
         private readonly ConcurrentDictionary<byte, string> _initialized = new ConcurrentDictionary<byte, string>();
         private readonly ConcurrentDictionary<byte, bool> _uncertain = new ConcurrentDictionary<byte, bool>();
-        private int _busy, _generation;
+        // 0 = free, 1 = operator request, 2 = background discovery request.
+        private int _busOwner, _operatorRequestsWaiting, _generation;
         private readonly SemaphoreSlim _discoveryGate = new SemaphoreSlim(1, 1);
         private CancellationTokenSource _startupDiscoveryCancellation;
         private int _startupDiscoveryGeneration = -1;
         private bool _armed;
         private string _distanceText = "";
         private readonly ConcurrentDictionary<byte, string> _discoveryStatus = new ConcurrentDictionary<byte, string>();
-        public bool IsBusBusy => Volatile.Read(ref _busy) != 0;
+        // Background discovery does not disable the workbench. Operator requests
+        // wait for its current read and take priority before the next slot.
+        public bool IsBusBusy => Volatile.Read(ref _busOwner) == 1;
+        private bool IsPhotonBusBusy => Volatile.Read(ref _busOwner) != 0;
         public bool ManualTestArmed { get => _armed; set { Set(ref _armed, value); RaiseCanExecuteChanged(); } }
         public string ManualDistanceText { get => _distanceText; set { Set(ref _distanceText, value); RaisePropertyChanged(nameof(ManualDistance)); RaiseCanExecuteChanged(); } }
         public double ManualDistance => double.TryParse(ManualDistanceText, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) ? value : double.NaN;
@@ -278,10 +282,39 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             ReferenceEquals(machine, MachineRepo.CurrentMachine) && generation == Volatile.Read(ref _generation);
 
         private async Task<InvokeResult> OnBusAsync(string description,
-            Func<IMachine, int, Task<InvokeResult>> action, bool requireIdle = false)
+            Func<IMachine, int, Task<InvokeResult>> action, bool requireIdle = false,
+            bool backgroundDiscovery = false)
         {
-            if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
-                return InvokeResult.FromError("Photon bus busy; no command sent.");
+            if (backgroundDiscovery)
+            {
+                // Never take a slot away from an operator request already waiting.
+                if (Volatile.Read(ref _operatorRequestsWaiting) != 0 ||
+                    Interlocked.CompareExchange(ref _busOwner, 2, 0) != 0)
+                    return InvokeResult.FromError("Photon bus busy; no command sent.");
+
+                if (Volatile.Read(ref _operatorRequestsWaiting) != 0)
+                {
+                    Interlocked.Exchange(ref _busOwner, 0);
+                    return InvokeResult.FromError("Photon bus busy; no command sent.");
+                }
+            }
+            else
+            {
+                Interlocked.Increment(ref _operatorRequestsWaiting);
+                try
+                {
+                    while (Volatile.Read(ref _busOwner) == 2)
+                        await Task.Delay(10);
+
+                    if (Interlocked.CompareExchange(ref _busOwner, 1, 0) != 0)
+                        return InvokeResult.FromError("Photon bus busy; no command sent.");
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _operatorRequestsWaiting);
+                }
+            }
+
             try
             {
                 var machine = MachineRepo.CurrentMachine;
@@ -292,8 +325,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return InvokeResult.FromError("Machine busy; no feeder command sent.");
 
                 Status = description + " — pending";
-                RaisePropertyChanged(nameof(IsBusBusy));
-                RaiseCanExecuteChanged();
+                if (!backgroundDiscovery)
+                {
+                    RaisePropertyChanged(nameof(IsBusBusy));
+                    RaiseCanExecuteChanged();
+                }
+
                 var result = await action(machine, generation);
                 if (description != "Discovery" || !result.Successful)
                     Status = description + (result.Successful ? " — confirmed" : " — " + result.ErrorMessage);
@@ -306,9 +343,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             }
             finally
             {
-                Interlocked.Exchange(ref _busy, 0);
-                RaisePropertyChanged(nameof(IsBusBusy));
-                RaiseCanExecuteChanged();
+                Interlocked.Exchange(ref _busOwner, 0);
+                if (!backgroundDiscovery)
+                {
+                    RaisePropertyChanged(nameof(IsBusBusy));
+                    RaiseCanExecuteChanged();
+                }
             }
         }
 
@@ -418,7 +458,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         if (!Connected(machine, generation) || machine.Mode != OperatingMode.Manual)
                             return InvokeResult.FromError("Machine disconnected or no longer in manual mode; discovery incomplete.");
 
-                        if (IsBusBusy || !IsManualIdle(machine))
+                        if (IsPhotonBusBusy || Volatile.Read(ref _operatorRequestsWaiting) != 0 ||
+                            !IsManualIdle(machine))
                         {
                             Status = $"Discovery waiting for machine idle — slot {slot} of {count}.";
                             await Task.Delay(150, cancellation);
@@ -442,7 +483,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 slotError = ex;
                                 return InvokeResult.FromError(ex.Message);
                             }
-                        }, requireIdle: true);
+                        }, requireIdle: true, backgroundDiscovery: true);
 
                         if (!result.Successful && slotError == null &&
                             (result.ErrorMessage == "Photon bus busy; no command sent." ||
