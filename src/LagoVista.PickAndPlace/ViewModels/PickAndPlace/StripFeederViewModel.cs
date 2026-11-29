@@ -649,9 +649,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             // The shape detector uses the actual captured frame, not the Camera.ImageSize
             // configuration (the position camera may capture at a higher resolution).
             var pixels = feederVertical ? capture.CaptureFrameSize.Height : capture.CaptureFrameSize.Width;
-            // Leave more room above/left of the expected start bar; the prior
-            // 20% framing clipped the marker on the real feeder photograph.
-            var shiftMm = pixels * 0.15 / pixelsPerMm;
+            // Advance slightly farther along the marker so the initial frame
+            // includes START plus at least two following bars for verification.
+            var shiftMm = pixels * 0.20 / pixelsPerMm;
             // Avoid an unexpected long machine move when the camera size or
             // pixels/mm configuration is wrong. This button is only for framing.
             if (double.IsNaN(shiftMm) || double.IsInfinity(shiftMm) ||
