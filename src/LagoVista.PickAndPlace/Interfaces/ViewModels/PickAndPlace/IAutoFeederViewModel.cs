@@ -21,6 +21,7 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         ObservableCollection<AutoFeederTemplateSummary> Templates { get;  }
 
         AutoFeeder Current { get; set; }
+        IPhotonFeederViewModel PhotonFeederViewModel { get; }
 
         Task<InvokeResult> InitializeFeederAsync();
         Task<InvokeResult> AdvanceFeedAsync();
