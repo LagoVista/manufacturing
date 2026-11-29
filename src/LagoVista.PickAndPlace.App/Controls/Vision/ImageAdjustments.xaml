@@ -109,6 +109,12 @@
                                     <DataTrigger Binding="{Binding Profile.Key}" Value="tapeholeblack">
                                         <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding Profile.Key}" Value="tapeholeblackwhitetray">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Profile.Key}" Value="tapeholeblackblacktray">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding Profile.Key}" Value="tapeholeclear">
                                         <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
