@@ -116,15 +116,15 @@ namespace LagoVista.PickAndPlace.GCodeTests
         {
             var approach=new Point2D<double>(100,20);
             var area=new Point2D<double>(200,200);
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,0,area,out var nominal),Is.True);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,0,4,area,out var nominal),Is.True);
             Assert.That(nominal.Y,Is.EqualTo(20));
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,1,area,out var first),Is.True);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,1,4,area,out var first),Is.True);
             Assert.That(first.X,Is.EqualTo(100)); Assert.That(first.Y,Is.EqualTo(firstY));
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,2,area,out var second),Is.True);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,2,4,area,out var second),Is.True);
             Assert.That(second.X,Is.EqualTo(100)); Assert.That(second.Y,Is.EqualTo(secondY));
-            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,3,area,out _),Is.False);
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach,rotation,3,4,area,out _),Is.False);
             Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(new Point2D<double>(100,199.5),
-                FeederRotations.Zero,1,area,out _),Is.False);
+                FeederRotations.Zero,1,4,area,out _),Is.False);
         }
 
         [Test]
@@ -137,15 +137,40 @@ namespace LagoVista.PickAndPlace.GCodeTests
             // the tape relative to the original estimate.
             var obs=new FiducialCircleObservation { OffsetXpx=8,OffsetYpx=-5,RadiusMm=.75 };
             Assert.That(AutoFeederPlacementMath.TryMeasureCalibrationHole(search,approach,search,
-                obs,10,.5,1,area,true,out var target,out var residual),Is.True);
+                obs,10,.5,1,area,3,false,out var target,out var residual),Is.True);
             Assert.That(target.X,Is.EqualTo(100.8).Within(.00001));
             Assert.That(target.Y,Is.EqualTo(22).Within(.00001));
             Assert.That(residual,Is.EqualTo(System.Math.Sqrt(.89)).Within(.00001));
             Assert.That(AutoFeederPlacementMath.TryMeasureCalibrationHole(search,approach,search,
-                obs,10,.5,1,area,false,out _,out _),Is.False);
+                obs,10,.5,1,area,3,true,out _,out _),Is.False);
             obs.OffsetYpx=-15;
             Assert.That(AutoFeederPlacementMath.TryMeasureCalibrationHole(search,approach,search,
-                obs,10,.5,1,area,true,out _,out _),Is.False);
+                obs,10,.5,1,area,2.5,false,out _,out _),Is.False);
+        }
+
+        [TestCase(4,12,2)]
+        [TestCase(8,8,2)]
+        [TestCase(2,12,1)]
+        public void LandmarkSearchUsesConfiguredRadiusAndFrame(double radius,double frameWidth,double step)
+        {
+            var origin=new Point2D<double>(100,20);
+            var area=new Point2D<double>(200,200);
+            Assert.That(AutoFeederPlacementMath.TryLandmarkSearchPoint(origin,radius,frameWidth,1,area,out var left),Is.True);
+            Assert.That(left.X,Is.EqualTo(100-step)); Assert.That(left.Y,Is.EqualTo(20));
+            Assert.That(AutoFeederPlacementMath.TryLandmarkSearchPoint(origin,radius,frameWidth,2,area,out var right),Is.True);
+            Assert.That(right.X,Is.EqualTo(100+step)); Assert.That(right.Y,Is.EqualTo(20));
+            Assert.That(AutoFeederPlacementMath.TryLandmarkSearchPoint(origin,radius,frameWidth,3,area,out _),Is.False);
+        }
+
+        [Test]
+        public void TapeHoleRadiusRespectsProfileAndSavedHoleIdentity()
+        {
+            Assert.That(AutoFeederPlacementMath.TapeHoleAcquisitionRadius(4,false),Is.EqualTo(4));
+            Assert.That(AutoFeederPlacementMath.TapeHoleAcquisitionRadius(4,true),Is.EqualTo(2));
+            Assert.That(AutoFeederPlacementMath.TapeHoleAcquisitionRadius(1,true),Is.EqualTo(1));
+            Assert.That(AutoFeederPlacementMath.TryTapeHoleSearchPoint(new Point2D<double>(100,20),FeederRotations.Zero,1,1,
+                new Point2D<double>(200,200),out var point),Is.True);
+            Assert.That(point.Y,Is.EqualTo(21));
         }
 
         [Test]

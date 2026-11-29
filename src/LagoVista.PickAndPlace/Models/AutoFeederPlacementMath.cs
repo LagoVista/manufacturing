@@ -37,20 +37,42 @@ namespace LagoVista.PickAndPlace.Models
         }
 
         public const double SprocketPitchMm=4.0;
-        public const double TapeHoleSearchRadiusMm=2.0;
-        public const double InitialTapeHoleRecoveryRadiusMm=2.5;
+        // Validation must not mistake an adjacent sprocket hole for the saved
+        // hole. Calibration instead uses the configured optical search radius.
+        public static double TapeHoleAcquisitionRadius(double configuredRadius,bool validating)
+            => validating ? Math.Min(configuredRadius,SprocketPitchMm/2) : configuredRadius;
+
+        // A complete three-dot marker may be clipped at the edge of the
+        // image even when its center is inside the configured search radius.
+        // Search left/right within that radius and the live frame dimensions.
+        public static bool TryLandmarkSearchPoint(Point2D<double> approach,double radius,
+            double frameWidthMm,int searchIndex,Point2D<double> workArea,out Point2D<double> point)
+        {
+            point=null;
+            if(!BoardRigidTransform.InWorkArea(approach,workArea) ||
+                !BoardRigidTransform.Finite(radius) || radius<=0 ||
+                !BoardRigidTransform.Finite(frameWidthMm) || frameWidthMm<=0 ||
+                searchIndex<1 || searchIndex>2) return false;
+            var step=Math.Min(radius/2,frameWidthMm/4);
+            var candidate=new Point2D<double>(approach.X+(searchIndex==1?-step:step),approach.Y);
+            if(!BoardRigidTransform.InWorkArea(candidate,workArea)) return false;
+            point=candidate;
+            return true;
+        }
 
         // If the nominal camera position falls between sprocket holes, move
         // toward one hole, then the other. Keep the original approach fixed.
         // These are camera-only search positions, not measured references.
         public static bool TryTapeHoleSearchPoint(Point2D<double> approach,FeederRotations rotation,
-            int searchIndex,Point2D<double> workArea,out Point2D<double> point)
+            int searchIndex,double configuredRadius,Point2D<double> workArea,out Point2D<double> point)
         {
             point=null;
-            if(!BoardRigidTransform.InWorkArea(approach,workArea) || searchIndex<0 || searchIndex>2 ||
+            if(!BoardRigidTransform.InWorkArea(approach,workArea) ||
+                !BoardRigidTransform.Finite(configuredRadius) || configuredRadius<=0 || searchIndex<0 || searchIndex>2 ||
                 (rotation!=FeederRotations.Zero && rotation!=FeederRotations.OneEighty)) return false;
             var sign=rotation==FeederRotations.Zero?1:-1;
-            var offset=searchIndex==0?0:searchIndex==1?1.5:-1.5;
+            var step=Math.Min(configuredRadius,SprocketPitchMm*3/8);
+            var offset=searchIndex==0?0:searchIndex==1?step:-step;
             var candidate=new Point2D<double>(approach.X,approach.Y+sign*offset);
             if(!BoardRigidTransform.InWorkArea(candidate,workArea)) return false;
             point=candidate;
@@ -59,14 +81,14 @@ namespace LagoVista.PickAndPlace.Models
 
         public static bool TryMeasureCalibrationHole(Point2D<double> position,Point2D<double> originalApproach,
             Point2D<double> searchApproach,FiducialCircleObservation observation,double scale,double min,double max,
-            Point2D<double> workArea,bool recovery,out Point2D<double> target,out double residual)
+            Point2D<double> workArea,double configuredRadius,bool validating,out Point2D<double> target,out double residual)
         {
             target=null; residual=double.NaN;
+            var radius=TapeHoleAcquisitionRadius(configuredRadius,validating);
             if(!BoardRigidTransform.InWorkArea(originalApproach,workArea) ||
-                !TryMeasure(position,searchApproach,observation,scale,TapeHoleSearchRadiusMm,min,max,workArea,
+                !TryMeasure(position,searchApproach,observation,scale,radius,min,max,workArea,
                     out var measured,out var error) ||
-                BoardRigidTransform.Distance(measured,originalApproach)>
-                    (recovery?InitialTapeHoleRecoveryRadiusMm:TapeHoleSearchRadiusMm)) return false;
+                BoardRigidTransform.Distance(measured,originalApproach)>radius) return false;
             target=measured; residual=error;
             return true;
         }

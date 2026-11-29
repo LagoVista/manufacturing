@@ -1370,10 +1370,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 var landmark = FindFeederFiducial();
                 var approach = validationHole!=null ? InvokeResult<Point2D<double>>.Create(validationHole) : GeometryPoint(GeometryTarget.TapeHole);
                 var rotation = GetRail()?.Rotation?.Value;
+                var radius = profile?.TargetImageRadius ?? 0;
                 if (camera == null || !IsTapeHoleProfile(profile?.Key) || !profile.FindCircles ||
                     !profile.PerformShapeDetection || !BoardRigidTransform.Finite(scale) || scale <= 0 ||
                     !nominal.Successful || !landmark.Successful || !approach.Successful || !rotation.HasValue ||
-                    machine.CurrentMachineToolHead != null)
+                    !BoardRigidTransform.Finite(radius) || radius<=0 || machine.CurrentMachineToolHead != null)
                     throw new InvalidOperationException("Navigate to the tape hole with the calibrated position camera first.");
 
                 void Check()
@@ -1387,7 +1388,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         !ReferenceEquals(machine.PositionImageCaptureService, capture) ||
                         !ReferenceEquals(capture.Camera, camera) || !ReferenceEquals(capture.Profile, profile) ||
                         !capture.IsCapturing || Math.Abs(camera.EffectivePixelsPerMM - scale) > 0.0001 ||
-                        !profile.FindCircles || !profile.PerformShapeDetection || machine.CurrentMachineToolHead != null ||
+                        !profile.FindCircles || !profile.PerformShapeDetection || profile.TargetImageRadius!=radius || machine.CurrentMachineToolHead != null ||
                         !currentPickup.Successful || !currentLandmark.Successful ||
                         BoardRigidTransform.Distance(currentPickup.Result, nominal.Result) > 0.000001 ||
                         BoardRigidTransform.Distance(currentLandmark.Result, landmark.Result) > 0.000001)
@@ -1444,7 +1445,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     if (!FiducialCalibrationGate.TryQualify(observation, profile.Key, scale, settled, DateTimeOffset.UtcNow, out _) ||
                         !AutoFeederPlacementMath.TryMeasureCalibrationHole(after.Result,approach.Result,searchApproach,
                             observation,scale,profile.HoughCirclesMinRadius,profile.HoughCirclesMaxRadius,
-                            machine.Settings.WorkAreaSize,searchIndex>0,out var hole,out var residual))
+                            machine.Settings.WorkAreaSize,radius,validationHole!=null,out var hole,out var residual))
                     {
                         if(allowSearch && !corrected)
                         {
@@ -1453,7 +1454,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             {
                                 searchIndex++;
                                 AutoFeederPlacementMath.TryTapeHoleSearchPoint(approach.Result,rotation.Value,
-                                    searchIndex,machine.Settings.WorkAreaSize,out next);
+                                    searchIndex,radius,machine.Settings.WorkAreaSize,out next);
                             }
                             if(next!=null)
                             {
@@ -1471,7 +1472,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         }
                         throw new InvalidOperationException(allowSearch
                             ? "No fresh stable tape hole at the nominal or alternate approaches. Inspect tape and calculated pickup."
-                            : "No fresh stable tape hole within 2 mm of the estimated reference.");
+                            : $"No fresh stable tape hole within {AutoFeederPlacementMath.TapeHoleAcquisitionRadius(radius,validationHole!=null):F2} mm of the estimated reference.");
                     }
                     if (center && !corrected && residual>0.075)
                     {
@@ -2133,6 +2134,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 machine.GotoPoint(approach.Result);
                 var settled = await PlacementIdleAsync(machine, feeder, opticalSettle: true);
                 Point2D<double> measured = null;
+                var landmarkSearchIndex=0;
                 // One bounded acquisition for this active optical procedure:
                 // keep illumination steady across correction moves and fresh frames.
                 await using (var light = await machine.BeginTopCameraAcquisitionAsync(90000))
@@ -2158,7 +2160,31 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     }
                     Check();
                     light.ThrowIfInvalid();
-                    if (observation == null) throw new InvalidOperationException("No fresh stable feeder fiducial; check the Feeder Landmark profile and lighting.");
+                    if (observation == null)
+                    {
+                        // A side dot can be outside the frame at the nominal
+                        // approach. Reposition the camera; never infer a landmark
+                        // from an incomplete two-dot pattern.
+                        Point2D<double> searchPoint=null;
+                        if(attempt==0)
+                        {
+                            while(landmarkSearchIndex<2 && searchPoint==null)
+                            {
+                                landmarkSearchIndex++;
+                                AutoFeederPlacementMath.TryLandmarkSearchPoint(approach.Result,radius,
+                                    capture.CaptureFrameSize.Width/scale,landmarkSearchIndex,
+                                    machine.Settings.WorkAreaSize,out searchPoint);
+                            }
+                        }
+                        if(searchPoint==null)
+                            throw new InvalidOperationException($"No fresh stable feeder fiducial within configured {radius:F2} mm search radius. Check that all three dots are visible and inspect profile/lighting.");
+                        PlacementStatus=$"Landmark not isolated. Searching {FormatGeometry(searchPoint)} within configured {radius:F2} mm radius.";
+                        Check(); light.ThrowIfInvalid();
+                        machine.GotoPoint(searchPoint);
+                        settled=await PlacementIdleAsync(machine,feeder,opticalSettle:true);
+                        attempt--; // Search moves do not consume a centering correction.
+                        continue;
+                    }
                     if (machine.Busy || machine.CurrentMachineToolHead != null) throw new InvalidOperationException("Machine moved during observation.");
                     var position = await machine.GetCurrentLocationAsync(5000);
                     Check();
