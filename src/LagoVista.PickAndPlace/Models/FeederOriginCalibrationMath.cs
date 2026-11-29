@@ -10,6 +10,30 @@ namespace LagoVista.PickAndPlace.Models
     /// </summary>
     public static class FeederOriginCalibrationMath
     {
+        /// <summary>
+        /// Use a previously verified feeder origin when one exists. A new
+        /// feeder has a zero offset and therefore approaches its calculated
+        /// mounting position. The returned position is only an approach target;
+        /// offset recalculation always remains relative to calculatedOrigin.
+        /// </summary>
+        public static Point2D<double> ResolveApproachOrigin(
+            Point2D<double> calculatedOrigin, Point2D<double> savedOriginOffset)
+        {
+            if (calculatedOrigin == null)
+                throw new ArgumentNullException(nameof(calculatedOrigin));
+
+            var offsetX = savedOriginOffset?.X ?? 0;
+            var offsetY = savedOriginOffset?.Y ?? 0;
+            if (!Finite(calculatedOrigin.X) || !Finite(calculatedOrigin.Y) ||
+                !Finite(offsetX) || !Finite(offsetY))
+                throw new ArgumentOutOfRangeException(nameof(savedOriginOffset),
+                    "Feeder origin and saved offset must contain finite coordinates.");
+
+            return new Point2D<double>(
+                calculatedOrigin.X + offsetX,
+                calculatedOrigin.Y + offsetY);
+        }
+
         public static bool TryCalculate(Point2D<double> calculatedOrigin,
             Point2D<double> measuredMachinePosition, double pixelsPerMm,
             bool positionStable, bool centered, out Point2D<double> originOffset)
