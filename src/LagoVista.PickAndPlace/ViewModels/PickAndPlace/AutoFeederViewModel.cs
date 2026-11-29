@@ -717,6 +717,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var expectedHole=sessionOnly?session.Hole:landmark.Result+feeder.TapeHoleOffset;
             var expectedPickup=sessionOnly?session.Pickup:pickup.Result;
             var recalibrate=false;
+            var completed=false;
             _placementRunning=true;
             RaiseCanExecuteChanged();
             try
@@ -761,6 +762,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     }
                     else
                         PlacementStatus=$"{(sessionOnly?"SESSION ONLY | ":"")}Tape and pocket geometry verified | {PresenceSummary(_verifiedPresence)} | References: {_presenceReferenceSource} | {clock.Elapsed.TotalSeconds:F1}s";
+                    completed=true;
                 }
             }
             catch(PocketGeometryMismatchException ex)
@@ -777,7 +779,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 ClearPickupProposal();
                 if(machine?.Connected==true)
-                    try { machine.TopLightOn=false; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
+                    try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                 _placementRunning=false;
                 RaiseCanExecuteChanged();
             }
@@ -806,6 +808,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var slot=feeder.Slot;
             var id=feeder.FeederId;
             var clock=System.Diagnostics.Stopwatch.StartNew();
+            var completed=false;
             _placementRunning=true;
             ClearPickupProposal();
             RaiseCanExecuteChanged();
@@ -870,6 +873,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if(sessionOnly) StoreSessionGeometry(machine,feeder);
                 else if(saveVerified) await SaveVerifiedPickupAsync(machine,feeder,Check);
                 PlacementStatus += $" | Total {clock.Elapsed.TotalSeconds:F1}s";
+                completed=true;
             }
             catch(Exception ex)
             {
@@ -880,7 +884,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             finally
             {
                 if(machine?.Connected==true)
-                    try { machine.TopLightOn=false; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
+                    try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                 _placementRunning=false;
                 NotifyGeometryChanged();
                 RaiseCanExecuteChanged();
@@ -1193,6 +1197,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var package=CurrentComponentPackage;
             var componentId=CurrentComponent?.Id;
             var capture=machine.PositionImageCaptureService;
+            var completed=false;
             _placementRunning=true;
             RaiseCanExecuteChanged();
             try
@@ -1344,7 +1349,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         // The next iteration performs the full optical settle once.
                     }
                 }
-                // The acquisition lease releases illumination before completion.
+                completed=true;
             }
             catch(Exception ex)
             {
@@ -1358,7 +1363,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if(!inSequence)
                 {
                     if(machine?.Connected==true)
-                        try { machine.TopLightOn=false; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
+                        try { machine.TopLightOn=completed; } catch(Exception ex) { machine.AddStatusMessage(StatusMessageTypes.Warning,ex.Message); }
                     _placementRunning=false;
                     RaiseCanExecuteChanged();
                 }
@@ -2233,7 +2238,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 }
                 light.ThrowIfInvalid();
                 if (measured == null) throw new InvalidOperationException("No centered fiducial.");
-                } // Confirm illumination OFF before requesting the final preview.
+                } // Acquisition complete; idle illumination may remain active.
                 await PlacementIdleAsync(machine, feeder);
                 Check();
                 // Stage optical evidence without RS485. SaveCoreAsync still
@@ -2261,7 +2266,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     // Preview failure does not invalidate the measured result.
                     Check();
                     machine.TopLightOn = true;
-                    PlacementStatus = "SUCCESS: landmark measured. Final 3-minute camera preview requested. Choose a save action; nothing saved yet.";
+                    PlacementStatus = "SUCCESS: landmark measured. Final camera preview requested (5-minute inactivity timeout). Choose a save action; nothing saved yet.";
                 }
                 catch (Exception previewError)
                 {
