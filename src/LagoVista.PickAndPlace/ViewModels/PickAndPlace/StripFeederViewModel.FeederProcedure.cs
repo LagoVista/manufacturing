@@ -155,7 +155,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     {
                         await SaveFeederCalibrationRunHistoryAsync(operation);
                         return _pendingHistorySnapshot == null;
-                    }, token, maxActions: scope == StripFeederCalibrationScope.InstalledTape
+                    }, token, maxActions: scope != StripFeederCalibrationScope.FeederOrigin
                         ? MachineOperationProcedureExecutor.MaxActions + 2 * FeederPocketVerificationMath.MaxAdditionalPockets
                         : MachineOperationProcedureExecutor.MaxActions);
 
@@ -306,19 +306,21 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         /// involved; physical machine movement is still operator-supervised.
         /// The barcode must match the persisted 4-hex-digit feeder identity.
         /// </summary>
-        public async Task StartFeederCalibrationFlowAsync()
+        public async Task StartFeederCalibrationFlowAsync(StripFeederCalibrationScope scope = StripFeederCalibrationScope.Full)
         {
-            if (FeederFlowRunning)
+            if (FeederFlowRunning || ManualSourceLocked)
                 return;
 
             var feeder = Current;
             var machine = Machine;
+            var selected = CurrentRow;
             var installedRows = feeder == null ? new List<StripFeederRow>()
-                : FeederCalibrationFlowPlan.InstalledRows(feeder);
+                : FeederCalibrationFlowPlan.InstalledRows(feeder)
+                    .Where(row => scope == StripFeederCalibrationScope.Full || ReferenceEquals(row, selected)).ToList();
             var prior = FeederFlowSteps?.Where(x => x.StartedAt.HasValue).ToDictionary(
                 x => x.StepKey + "/" + x.RowIndex, x => x.RetryCount);
             var planned = feeder == null ? new List<FeederCalibrationFlowStep>()
-                : FeederCalibrationFlowPlan.Steps(feeder);
+                : FeederCalibrationFlowPlan.Steps(feeder, scope, selected);
             foreach (var step in planned)
             {
                 if (prior != null && prior.TryGetValue(
@@ -374,12 +376,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
                 FeederFlowStatus =
                     $"Calibrating feeder {feeder.Name}: {installedRows.Count} installed tape(s). Stay at the machine.";
-                var firstRow = installedRows[0];
-                CurrentRow = firstRow;
-
-                if (!await RunFeederPhaseAsync(feeder, firstRow,
-                    StripFeederCalibrationScope.FeederOrigin, expectedId, CancellationToken.None))
-                    return;
+                if (scope == StripFeederCalibrationScope.Full)
+                {
+                    var firstRow = installedRows[0];
+                    CurrentRow = firstRow;
+                    if (!await RunFeederPhaseAsync(feeder, firstRow,
+                        StripFeederCalibrationScope.FeederOrigin, expectedId, CancellationToken.None))
+                        return;
+                }
 
                 foreach (var row in installedRows)
                 {
@@ -393,12 +397,15 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     CurrentRow = row;
                     FeederFlowStatus = $"Calibrating installed tape {row.RowIndex}: {row.Component?.Text}";
                     if (!await RunFeederPhaseAsync(feeder, row,
-                        StripFeederCalibrationScope.InstalledTape, expectedId, CancellationToken.None))
+                        scope == StripFeederCalibrationScope.InspectCurrentPart ? scope : StripFeederCalibrationScope.InstalledTape,
+                        expectedId, CancellationToken.None))
                         return;
                 }
 
                 FeederFlowStatus =
-                    $"Completed: feeder ID {expectedId} verified and all {installedRows.Count} installed tape(s) calibrated.";
+                    scope == StripFeederCalibrationScope.Full
+                        ? $"Completed: feeder ID {expectedId} verified and all {installedRows.Count} installed tape(s) calibrated."
+                        : $"Completed: row {selected.RowIndex} {(scope == StripFeederCalibrationScope.InspectCurrentPart ? "current part inspected" : "calibrated")}; saved feeder origin reused.";
             }
             catch (Exception ex)
             {

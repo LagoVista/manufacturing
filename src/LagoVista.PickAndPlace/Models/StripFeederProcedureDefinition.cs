@@ -12,7 +12,8 @@ namespace LagoVista.PickAndPlace.Models
     {
         Full,
         FeederOrigin,
-        InstalledTape
+        InstalledTape,
+        InspectCurrentPart
     }
 
     public static class StripFeederProcedureDefinition
@@ -38,6 +39,13 @@ namespace LagoVista.PickAndPlace.Models
                 definition.Key = "strip-feeder-origin";
                 definition.Title = "Locate and calibrate feeder origin";
                 definition.Steps = definition.Steps.Take(3).ToList();
+            }
+            else if (scope == StripFeederCalibrationScope.InspectCurrentPart)
+            {
+                definition.Key = "strip-feeder-inspect-current-part";
+                definition.Title = "Inspect current part";
+                definition.Version = 1;
+                definition.Steps = definition.Steps.Where(step => step.Key == "verify-current-part").ToList();
             }
             else
             {

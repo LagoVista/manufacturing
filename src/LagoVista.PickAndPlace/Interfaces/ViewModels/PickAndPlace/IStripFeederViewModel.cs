@@ -33,7 +33,8 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace
         string FeederFlowStatus { get; }
         bool FeederFlowRunning { get; }
         bool FeederFlowFinished { get; }
-        System.Threading.Tasks.Task StartFeederCalibrationFlowAsync();
+        System.Threading.Tasks.Task StartFeederCalibrationFlowAsync(StripFeederCalibrationScope scope = StripFeederCalibrationScope.Full);
+        System.Threading.Tasks.Task<InvokeResult> SaveSelectedRowParametersAsync(int count, int index);
 
         ObservableCollection<FeederCalibrationStepDisplay> FeederCalibrationSteps { get; }
         string FeederCalibrationStatus { get; }

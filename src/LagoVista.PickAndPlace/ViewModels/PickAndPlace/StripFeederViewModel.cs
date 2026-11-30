@@ -919,6 +919,50 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             CurrentRow = null;
         }
 
+        public async Task<InvokeResult> SaveSelectedRowParametersAsync(int count, int index)
+        {
+            var feeder = Current;
+            var row = CurrentRow;
+            if (!_isEditing || feeder == null || row?.Component == null ||
+                ManualSourceLocked || FeederFlowRunning || _calibrationAutoRunAdvancing)
+                return InvokeResult.FromError("Select a saved assigned row when calibration is idle.");
+            var pitch = CurrentComponentPackage?.CustomTapePitch ?? (TapePitch?.ToDouble() ?? 4);
+            var maximum = pitch > 0 ? (int)Math.Floor(feeder.Length / pitch) : 0;
+            if (!FeederCalibrationFlowPlan.ValidRowParameters(count, index, maximum))
+                return InvokeResult.FromError($"Enter 1 to {maximum} parts and a current index between 1 and the loaded count.");
+            if (row.PartCapacity == count && row.CurrentPartIndex == index)
+                return InvokeResult.Success;
+            var oldCount = row.PartCapacity;
+            var oldIndex = row.CurrentPartIndex;
+            row.PartCapacity = count;
+            row.CurrentPartIndex = index;
+            try
+            {
+                var saved = await _restClient.PutAsync("/api/mfg/stripfeeder", feeder);
+                if (!saved.Successful)
+                {
+                    row.PartCapacity = oldCount;
+                    row.CurrentPartIndex = oldIndex;
+                    return saved;
+                }
+            }
+            catch (Exception ex)
+            {
+                row.PartCapacity = oldCount;
+                row.CurrentPartIndex = oldIndex;
+                return InvokeResult.FromError(ex.Message);
+            }
+            if (ReferenceEquals(Current, feeder) && ReferenceEquals(CurrentRow, row))
+            {
+                TotalPartsInFeederRow = count;
+                CurrentPartIndex = index;
+                AvailablePartsInFeederRow = Math.Max(0, count - index);
+                ResetFeederCalibration();
+                RaiseCanExecuteChanged();
+            }
+            return InvokeResult.Success;
+        }
+
         public async Task<InvokeResult> SaveAsync(bool close)
         {
             if (Current != null)
@@ -1114,7 +1158,6 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             var calculateFirstReferneceHole = feederIsVertical ? new Point2D<double>(deltaY, -deltaX) : new Point2D<double>(deltaX, deltaY);
             var firstReferenceHole = (CurrentRow.FirstTapeHoleOffset.IsOrigin() ? calculateFirstReferneceHole : CurrentRow.FirstTapeHoleOffset).Clone();
-            CurrentRow.PartCapacity = TotalPartsInFeederRow;
             switch (moveType)
             {
                 case StripFeederLocationTypes.FirstFeederRowReferenceHole:
@@ -1422,9 +1465,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         CurrentComponent = null;
                     }
 
-                    TotalPartsInFeederRow = Convert.ToInt32(Math.Floor(Current.Length / (TapePitch != null ? TapePitch.ToDouble() : 4)));
-                    CurrentRow.PartCapacity = TotalPartsInFeederRow;
-                    AvailablePartsInFeederRow = TotalPartsInFeederRow - CurrentRow.CurrentPartIndex;
+                    // The physical maximum is only the default for an unconfigured
+                    // assigned row. Never overwrite an operator-entered loaded count.
+                    TotalPartsInFeederRow = value.PartCapacity > 0 ? value.PartCapacity :
+                        value.Component != null ? Convert.ToInt32(Math.Floor(Current.Length / (TapePitch != null ? TapePitch.ToDouble() : 4))) : 0;
+                    AvailablePartsInFeederRow = Math.Max(0, TotalPartsInFeederRow - CurrentRow.CurrentPartIndex);
                 }
 
                 RaisePropertyChanged(nameof(CurrentComponent));

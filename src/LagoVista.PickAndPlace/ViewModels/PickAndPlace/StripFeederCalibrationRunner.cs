@@ -262,7 +262,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     if (!ReadyForAction(false, false, out var reason))
                         return Result(false, reason);
 
-                    if (_scope == StripFeederCalibrationScope.InstalledTape)
+                    if (_scope == StripFeederCalibrationScope.InstalledTape ||
+                        _scope == StripFeederCalibrationScope.InspectCurrentPart)
                     {
                         // The common origin has already been physically
                         // measured, saved and barcode-verified by the feeder
