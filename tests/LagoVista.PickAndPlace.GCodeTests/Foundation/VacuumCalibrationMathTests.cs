@@ -60,11 +60,12 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
                 Capture(1, 1000, 0), Capture(1, 2000, 1), Capture(1, 4000, 2),
                 50, 10, 4, out var candidate, out var error), Is.True, error);
             Assert.That(candidate.Normalize(2000), Is.EqualTo(0).Within(0.1));
-            Assert.That(candidate.PartPresentThresholdPercent, Is.EqualTo(50));
+            Assert.That(candidate.PartPresentThresholdPercent, Is.EqualTo(35));
             Assert.That(candidate.Normalize(4000), Is.EqualTo(100).Within(0.1));
             Assert.That(candidate.Classify(2000), Is.EqualTo(VacuumPickupClassification.NoPart));
             Assert.That(candidate.Classify(4000), Is.EqualTo(VacuumPickupClassification.PartPresent));
-            Assert.That(candidate.Classify(3000), Is.EqualTo(VacuumPickupClassification.Unknown));
+            Assert.That(candidate.Classify(2700), Is.EqualTo(VacuumPickupClassification.Unknown));
+            Assert.That(candidate.Classify(3018), Is.EqualTo(VacuumPickupClassification.PartPresent));
             Assert.That(candidate.IsBackAtIdle(Capture(1, 1001, 3), 1), Is.True);
             Assert.That(candidate.IsBackAtIdle(Capture(1, 900, 3), 1), Is.False);
         }
@@ -291,6 +292,31 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(candidate.Classify(open.RobustMaximumRawCount), Is.EqualTo(VacuumPickupClassification.NoPart));
             Assert.That(candidate.Classify(sealedBand.RobustMinimumRawCount), Is.EqualTo(VacuumPickupClassification.PartPresent));
             Assert.That(candidate.Classify(sealedBand.RobustMaximumRawCount), Is.EqualTo(VacuumPickupClassification.PartPresent));
+        }
+
+        [Test]
+        public void LowerPickupThresholdAcceptsPartialSealWithHysteresis()
+        {
+            Assert.That(VacuumCalibrationCandidate.TryCreate(
+                Capture(1, 1000, 0), Capture(1, 2000, 1), Capture(1, 12000, 2),
+                50, 12, 3, out var candidate, out var reason), Is.True, reason);
+            Assert.That(candidate.Classify(5100), Is.EqualTo(VacuumPickupClassification.NoPart));
+            Assert.That(candidate.Classify(5500), Is.EqualTo(VacuumPickupClassification.Unknown));
+            Assert.That(candidate.Classify(5900), Is.EqualTo(VacuumPickupClassification.PartPresent));
+            Assert.That(candidate.Classify(7090), Is.EqualTo(VacuumPickupClassification.PartPresent));
+        }
+
+        [Test]
+        public void LowerPickupThresholdRejectsOpenBandEnteringHysteresis()
+        {
+            var idle = RobustCapture(1, Enumerable.Repeat(-1000L, 15).ToArray(), 0);
+            var open = RobustCapture(1, Enumerable.Repeat(2000L, 12)
+                .Concat(Enumerable.Repeat(2340L, 3)).ToArray(), 1);
+            var sealedBand = RobustCapture(1, Enumerable.Repeat(3000L, 15).ToArray(), 2);
+            Assert.That(VacuumCalibrationCandidate.TryCreate(idle, open, sealedBand,
+                VacuumPressureSampling.RequiredResponse(idle), 12, 3,
+                out _, out var reason), Is.False);
+            Assert.That(reason, Does.Contain("hysteresis region"));
         }
 
         [Test]

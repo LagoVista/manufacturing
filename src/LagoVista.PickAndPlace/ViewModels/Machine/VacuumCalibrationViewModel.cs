@@ -381,10 +381,9 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                     h.IdleVacuum = candidate.Idle.MeanRawCount;
                     h.NoPartPickedVacuum = candidate.NoPart.MeanRawCount;
                     h.PartPickedVacuum = candidate.Sealed.MeanRawCount;
-                    // Midpoint between observed open and sealed responses.
-                    // Saved raw readings remain signed; normalization works
-                    // for either polarity and is evaluated at read time.
-                    h.PercentAboveNoPartPicked = 50.0;
+                    // Use the same detection threshold as the validated candidate.
+                    // Saved raw readings remain signed for either polarity.
+                    h.PercentAboveNoPartPicked = candidate.PartPresentThresholdPercent;
                     h.VacuumTolerancePercent = candidate.HysteresisPercent;
 
                     if (!VacuumCalibrationProfile.TryFromHead(h, out var profile) ||

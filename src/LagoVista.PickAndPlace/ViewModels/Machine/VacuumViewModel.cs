@@ -123,7 +123,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
 
             if (Vacuum != null)
                 return InvokeResult.FromError(calibrated
-                    ? $"No-part check failed: normalized {profile.Normalize(Vacuum.Value):F1}% at threshold {profile.ThresholdPercent:F1}%."
+                    ? $"No-part check failed: normalized {profile.Normalize(Vacuum.Value):F1}% ({profile.Classify(Vacuum.Value)}); requires at most {profile.ThresholdPercent - profile.HysteresisPercent:F1}% (threshold {profile.ThresholdPercent:F1}%, hysteresis {profile.HysteresisPercent:F1}%)."
                     : $"Part was Detected, it should not be. Pressure Detected {Vacuum}, Expected {Threshold} .");
 
 
@@ -194,7 +194,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
 
                 Machine.DebugWriteLine("-----------------------------");
                 return InvokeResult.FromError(calibrated
-                    ? $"Part-presence check failed: normalized {profile.Normalize(Vacuum.Value):F1}% at threshold {profile.ThresholdPercent:F1}%."
+                    ? $"Part-presence check failed: normalized {profile.Normalize(Vacuum.Value):F1}% ({profile.Classify(Vacuum.Value)}); requires at least {profile.ThresholdPercent + profile.HysteresisPercent:F1}% (threshold {profile.ThresholdPercent:F1}%, hysteresis {profile.HysteresisPercent:F1}%)."
                     : $"Part Not Detected Pressure Detected {Vacuum}, Expected {Threshold}.");
             }
 

@@ -378,6 +378,7 @@ namespace LagoVista.PickAndPlace.Models
     /// </summary>
     public sealed class VacuumCalibrationCandidate
     {
+        public const double DefaultPartPresentThresholdPercent = 35.0;
         public int HeadIndex { get; private set; }
         public VacuumPressureBand Idle { get; private set; }
         public VacuumPressureBand NoPart { get; private set; }
@@ -473,6 +474,18 @@ namespace LagoVista.PickAndPlace.Models
                     " raw counts. Calibration withheld; verify physical nozzle contact/seal.";
                 return false;
             }
+            // The closest robust edges must also classify correctly at the
+            // selected pickup threshold, especially for asymmetric noise.
+            var openEdge = direction < 0 ? noPart.RobustMinimumRawCount : noPart.RobustMaximumRawCount;
+            var sealedEdge = direction < 0 ? sealedBand.RobustMaximumRawCount : sealedBand.RobustMinimumRawCount;
+            var openEdgePercent = 100.0 * (openEdge - noPart.MeanRawCount) / openToSealed;
+            var sealedEdgePercent = 100.0 * (sealedEdge - noPart.MeanRawCount) / openToSealed;
+            if (openEdgePercent > DefaultPartPresentThresholdPercent - hysteresisPercent ||
+                sealedEdgePercent < DefaultPartPresentThresholdPercent + hysteresisPercent)
+            {
+                failure = "Robust sensor bands enter the pickup detector's hysteresis region; calibration withheld.";
+                return false;
+            }
             candidate = new VacuumCalibrationCandidate
             {
                 ObservedBandGapRaw = observedGap,
@@ -481,7 +494,7 @@ namespace LagoVista.PickAndPlace.Models
                 NoPart = noPart,
                 Sealed = sealedBand,
                 NoPartPercent = 0,
-                PartPresentThresholdPercent = 50,
+                PartPresentThresholdPercent = DefaultPartPresentThresholdPercent,
                 HysteresisPercent = hysteresisPercent
             };
             return true;
