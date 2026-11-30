@@ -85,8 +85,8 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
                 .FirstOrDefault(w => w.IsVisible && ReferenceEquals(w.DataContext, vm));
             if (existing != null)
             {
-                if (existing.WindowState == WindowState.Minimized)
-                    existing.WindowState = WindowState.Normal;
+                if (existing.WindowState == System.Windows.WindowState.Minimized)
+                    existing.WindowState = System.Windows.WindowState.Normal;
                 existing.Activate();
                 return;
             }
