@@ -16,7 +16,7 @@ namespace LagoVista.PickAndPlace.Models
             key == VisionProfile.VisionProfile_TapeHoleBlackTapeBlackTray ||
             key == VisionProfile.VisionProfile_TapeHoleClearTape;
 
-        public static bool IsSupported(string key) =>
+        public static bool UsesDedicatedCirclePipeline(string key) =>
             key == VisionProfile.VisionProfile_KnownLocation ||
             key == VisionProfile.VisionProfile_BoardFiducial || IsAdditional(key);
 
