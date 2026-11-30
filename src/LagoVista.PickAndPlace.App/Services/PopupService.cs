@@ -6,6 +6,8 @@ using LagoVista.Core.Interfaces;
 using LagoVista.Core.IOC;
 using LagoVista.Core.PlatformSupport;
 using LagoVista.Core.ViewModels;
+using LagoVista.PickAndPlace.App.Controls.PickAndPlace;
+using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -29,7 +31,20 @@ namespace LagoVista.PickAndPlace.App.Services
             return await app.Dispatcher.InvokeAsync(() =>
             {
                 var choice = LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort;
-                var owner = app.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? app.MainWindow;
+                // IsActive can be false for every application window when the
+                // operator is looking at another program. Prefer the actual
+                // running calibration modal, even when it is not active.
+                var visible = app.Windows.OfType<Window>().Where(w => w.IsVisible).ToArray();
+                var calibration = visible.Where(w =>
+                    (w is FeederCalibrationProgressWindow &&
+                        w.DataContext is IStripFeederViewModel strip && strip.FeederFlowRunning) ||
+                    (w is AutoFeederCalibrationWindow &&
+                        w.DataContext is IAutoFeederViewModel auto && auto.PlacementBusy))
+                    .ToArray();
+                var owner = calibration.FirstOrDefault(w => w.IsActive)
+                    ?? calibration.FirstOrDefault()
+                    ?? visible.FirstOrDefault(w => w.IsActive)
+                    ?? app.MainWindow;
                 var dialog = new Window
                 {
                     Title = "Part detection - operator confirmation",
@@ -38,6 +53,8 @@ namespace LagoVista.PickAndPlace.App.Services
                     ResizeMode = ResizeMode.NoResize,
                     WindowStyle = WindowStyle.ToolWindow,
                     ShowInTaskbar = false,
+                    ShowActivated = true,
+                    Topmost = true,
                     WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
                 };
                 if (owner != null)
@@ -74,6 +91,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 Add("No - Abort", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort, true);
                 body.Children.Add(buttons);
                 dialog.Content = body;
+                dialog.Loaded += (_, __) => dialog.Activate();
                 dialog.ShowDialog();
                 return choice;
             });

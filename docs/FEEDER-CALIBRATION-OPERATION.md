@@ -215,3 +215,7 @@ Automatic feeder validation and strip feeder calibration share TapePocketPresenc
 ### Operator decision controls
 
 The shared occupancy prompt offers Yes (occupied), No - Advance (empty; continue within the existing search limit), and No - Abort (stop immediately; no additional movement or current-index update). Escape or closing the dialog is also Abort. For a preceding-pocket check, No - Advance confirms empty and completes that check without advancing the tape. The WPF popup is owned by the active calibration window; the generic two-button confirmation service is unchanged. No automatic teaching. Physical and Windows dialog acceptance pending.
+
+### Nested calibration prompt ownership
+
+The WPF pocket confirmation prefers the visible running strip or automatic calibration window as its owner, even if the application is not currently active. Only the short-lived confirmation dialog is topmost and activates when loaded. The strip progress window also projects the runner's live pocket status, including waiting for operator input. The existing modal calibration remains open; generic popups are unaffected. Windows acceptance pending.

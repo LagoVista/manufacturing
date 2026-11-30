@@ -102,6 +102,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 // history. The modal is just a live projection of that session.
                 var rowKey = scope == StripFeederCalibrationScope.FeederOrigin
                     ? (int?)null : row.RowIndex;
+                // Project pocket progress while the action is still running,
+                // particularly when the runner is awaiting a nested dialog.
+                operation.StateChanged += (_, __) =>
+                {
+                    var active = operation.Current.ActiveStepKey;
+                    if (operation.Current.Status == MachineOperationRunStatus.Running &&
+                        (active == "verify-current-part" || active == "verify-previous-empty"))
+                    {
+                        FeederFlowStatus = operation.StatusText;
+                        FindFlowStep(active, rowKey)?.Begin(operation.StatusText);
+                    }
+                };
                 var outcome = await MachineOperationProcedureExecutor.RunAsync(
                     () => operation.Current,
                     async ct =>
