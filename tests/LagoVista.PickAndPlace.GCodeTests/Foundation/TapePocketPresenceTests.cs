@@ -10,15 +10,15 @@ namespace LagoVista.PickAndPlace.GCodeTests
     public class TapePocketPresenceTests
     {
         private static double[] S(double value)=>Enumerable.Repeat(value,TapePocketPresence.FeatureCount).ToArray();
-        [TestCase(true, PocketPresenceDecision.Ambiguous, true, PocketPresenceDecision.Present, 1)]
-        [TestCase(true, PocketPresenceDecision.Ambiguous, false, PocketPresenceDecision.Empty, 1)]
-        [TestCase(true, PocketPresenceDecision.Ambiguous, null, PocketPresenceDecision.Ambiguous, 1)]
-        [TestCase(false, PocketPresenceDecision.Ambiguous, false, PocketPresenceDecision.CameraUnavailable, 0)]
-        [TestCase(true, PocketPresenceDecision.Present, false, PocketPresenceDecision.Present, 0)]
-        [TestCase(true, PocketPresenceDecision.Empty, true, PocketPresenceDecision.Empty, 0)]
-        [TestCase(true, PocketPresenceDecision.CameraUnavailable, true, PocketPresenceDecision.CameraUnavailable, 0)]
+        [TestCase(true, PocketPresenceDecision.Ambiguous, PocketOperatorChoice.Present, PocketPresenceDecision.Present, 1)]
+        [TestCase(true, PocketPresenceDecision.Ambiguous, PocketOperatorChoice.EmptyAdvance, PocketPresenceDecision.Empty, 1)]
+        [TestCase(true, PocketPresenceDecision.Ambiguous, PocketOperatorChoice.Abort, PocketPresenceDecision.OperatorAborted, 1)]
+        [TestCase(false, PocketPresenceDecision.Ambiguous, PocketOperatorChoice.EmptyAdvance, PocketPresenceDecision.CameraUnavailable, 0)]
+        [TestCase(true, PocketPresenceDecision.Present, PocketOperatorChoice.Abort, PocketPresenceDecision.Present, 0)]
+        [TestCase(true, PocketPresenceDecision.Empty, PocketOperatorChoice.Present, PocketPresenceDecision.Empty, 0)]
+        [TestCase(true, PocketPresenceDecision.CameraUnavailable, PocketOperatorChoice.Present, PocketPresenceDecision.CameraUnavailable, 0)]
         public async Task SharedDecisionAsksOnlyForUnknownVerifiedPocket(bool geometry,
-            PocketPresenceDecision optical, bool? answer, PocketPresenceDecision expected, int prompts)
+            PocketPresenceDecision optical, PocketOperatorChoice answer, PocketPresenceDecision expected, int prompts)
         {
             var calls=0;
             var result=await TapePocketPresence.ResolveUnknownAsync(geometry,optical,

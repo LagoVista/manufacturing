@@ -211,3 +211,7 @@ Busy includes outstanding serial bytes, including a read-only M114 position requ
 ## Shared occupancy decision and operator fallback — November 30
 
 Automatic feeder validation and strip feeder calibration share TapePocketPresence.EvaluateConsensus and the operator YES/NO decision boundary. A known result never prompts. A verified centered pocket with unknown occupancy prompts whether a component is present; YES means occupied, NO means empty. Missing geometry, lost context, or unavailable confirmation stops the supervised workflow; no automatic teaching or inventory changes from a prompt. The strip runner separately records geometry evidence and operator-confirmed occupancy and saves a newly found index through the existing feeder API. Auto validation retains its existing three-advance bound and strip search retains ten additional pockets. Physical and WPF acceptance pending.
+
+### Operator decision controls
+
+The shared occupancy prompt offers Yes (occupied), No - Advance (empty; continue within the existing search limit), and No - Abort (stop immediately; no additional movement or current-index update). Escape or closing the dialog is also Abort. For a preceding-pocket check, No - Advance confirms empty and completes that check without advancing the tape. The WPF popup is owned by the active calibration window; the generic two-button confirmation service is unchanged. No automatic teaching. Physical and Windows dialog acceptance pending.

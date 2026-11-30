@@ -1123,7 +1123,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 {
                     RunId = Current.RunId, StepKey = key,
                     Name = "Operator confirmed pocket occupancy",
-                    Value = proof, Source = "Operator YES/NO confirmation at centered pocket",
+                    Value = proof, Source = "Operator confirmation at centered pocket",
                     Verification = MachineOperationVerificationKind.OperatorConfirmed,
                     Saved = saved, CapturedAtUtc = DateTimeOffset.UtcNow,
                     VisionProfileKey = _pocketProfileKey, PixelsPerMm = _pocketCameraScale
@@ -1261,10 +1261,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 area, out _, out var promptResidual) ||
                             promptResidual > PocketCalibrationObservation.CenterToleranceMm)
                             return Block($"Pocket {_pocketIndex}: no stable centered pocket geometry. Search stopped; saved index unchanged.");
-                        StatusText = $"Pocket {_pocketIndex}: occupancy uncertain; waiting for operator YES/NO.";
+                        StatusText = $"Pocket {_pocketIndex}: occupancy uncertain; waiting for operator Yes / No - Advance / No - Abort.";
                         Signal();
                         decision = await TapePocketPresence.ConfirmUnknownAtPocketAsync(true,
                             PocketPresenceDecision.Ambiguous, $"Strip feeder {_feeder.Name}, row {_row.RowIndex}, pocket {_pocketIndex}", token);
+                        if (decision == PocketPresenceDecision.OperatorAborted)
+                            return Block("Operator aborted pocket inspection. No further motion; saved index unchanged.");
                         if (decision != PocketPresenceDecision.Present && decision != PocketPresenceDecision.Empty)
                             return Block("Operator confirmation unavailable; saved index unchanged.");
                         var afterPrompt = await ReadSettledPositionAsync(token);
@@ -1294,7 +1296,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return Block(reason ?? "Pocket verification did not complete.");
             var key = previous ? "verify-previous-empty" : "verify-current-part";
             var proof = $"{decision}: pocket {_pocketIndex}; X {measured.X:F3}, Y {measured.Y:F3}; fresh centered pocket and " +
-                (operatorConfirmed ? "operator YES/NO confirmation." : "three-frame appearance consensus.");
+                (operatorConfirmed ? "operator confirmation." : "three-frame appearance consensus.");
             _approachedPocketStep = null;
             _pocketTarget = null;
 

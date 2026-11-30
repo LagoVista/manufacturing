@@ -17,8 +17,68 @@ using System.Windows;
 
 namespace LagoVista.PickAndPlace.App.Services
 {
-    public class PopupService : IPopupServices
+    public class PopupService : IPopupServices, LagoVista.PickAndPlace.Models.IPocketOperatorConfirmation
     {
+        public async Task<LagoVista.PickAndPlace.Models.PocketOperatorChoice> ConfirmPocketAsync(string location)
+        {
+            // Run on the UI dispatcher, owned by the active calibration
+            // window. Closing the dialog or pressing Escape is an abort.
+            var app = Application.Current;
+            if (app == null)
+                return LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort;
+            return await app.Dispatcher.InvokeAsync(() =>
+            {
+                var choice = LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort;
+                var owner = app.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? app.MainWindow;
+                var dialog = new Window
+                {
+                    Title = "Part detection - operator confirmation",
+                    Width = 480,
+                    SizeToContent = SizeToContent.Height,
+                    ResizeMode = ResizeMode.NoResize,
+                    WindowStyle = WindowStyle.ToolWindow,
+                    ShowInTaskbar = false,
+                    WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
+                };
+                if (owner != null)
+                    dialog.Owner = owner;
+
+                var body = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+                body.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = location + "\n\nIs a component present in the centered pocket?\nOnly choose No - Advance if you can see an empty pocket.",
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 18),
+                    FontSize = 15
+                });
+                var buttons = new System.Windows.Controls.StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                void Add(string label, LagoVista.PickAndPlace.Models.PocketOperatorChoice value, bool cancel = false)
+                {
+                    var button = new System.Windows.Controls.Button
+                    {
+                        Content = label,
+                        MinWidth = 100,
+                        Padding = new Thickness(10, 6, 10, 6),
+                        Margin = new Thickness(6, 0, 0, 0),
+                        IsCancel = cancel
+                    };
+                    button.Click += (_, __) => { choice = value; dialog.DialogResult = !cancel; };
+                    buttons.Children.Add(button);
+                }
+                Add("Yes", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Present);
+                Add("No - Advance", LagoVista.PickAndPlace.Models.PocketOperatorChoice.EmptyAdvance);
+                Add("No - Abort", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort, true);
+                body.Children.Add(buttons);
+                dialog.Content = body;
+                dialog.ShowDialog();
+                return choice;
+            });
+        }
+
         public Task<bool> ConfirmAsync(string title, string prompt)
         {
             var tcs = new System.Threading.Tasks.TaskCompletionSource<bool>();

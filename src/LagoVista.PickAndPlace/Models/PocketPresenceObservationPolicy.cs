@@ -8,7 +8,8 @@ namespace LagoVista.PickAndPlace.Models
         Present,
         Empty,
         Ambiguous,
-        CameraUnavailable
+        CameraUnavailable,
+        OperatorAborted
     }
 
     /// <summary>

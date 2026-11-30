@@ -9,6 +9,20 @@ using LagoVista.Core.PlatformSupport;
 
 namespace LagoVista.PickAndPlace.Models
 {
+    public enum PocketOperatorChoice
+    {
+        Abort,
+        Present,
+        EmptyAdvance
+    }
+
+    // Implemented by the desktop popup service. A missing implementation
+    // must never silently fall back to a two-button dialog.
+    public interface IPocketOperatorConfirmation
+    {
+        Task<PocketOperatorChoice> ConfirmPocketAsync(string location);
+    }
+
     // Appearance only. A matching pocket contour is never presence evidence.
     // References are explicitly labeled by an operator under the active profile.
     public static class TapePocketPresence
@@ -94,7 +108,7 @@ namespace LagoVista.PickAndPlace.Models
         // pocket geometry is missing, nor override a confident optical result.
         public static async Task<PocketPresenceDecision> ResolveUnknownAsync(
             bool geometryVerified, PocketPresenceDecision decision,
-            Func<Task<bool?>> ask, CancellationToken token)
+            Func<Task<PocketOperatorChoice>> ask, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (!geometryVerified)
@@ -105,8 +119,9 @@ namespace LagoVista.PickAndPlace.Models
                 return decision;
             var answer = await ask();
             token.ThrowIfCancellationRequested();
-            return answer == true ? PocketPresenceDecision.Present :
-                answer == false ? PocketPresenceDecision.Empty : PocketPresenceDecision.Ambiguous;
+            return answer == PocketOperatorChoice.Present ? PocketPresenceDecision.Present :
+                answer == PocketOperatorChoice.EmptyAdvance ? PocketPresenceDecision.Empty :
+                PocketPresenceDecision.OperatorAborted;
         }
 
         public static Task<PocketPresenceDecision> ConfirmUnknownAtPocketAsync(
@@ -114,10 +129,9 @@ namespace LagoVista.PickAndPlace.Models
             => ResolveUnknownAsync(geometryVerified, decision, async () =>
             {
                 if (!SLWIOC.TryResolve(typeof(IPopupServices), out var service) ||
-                    !(service is IPopupServices popup))
-                    return (bool?)null;
-                return await popup.ConfirmAsync("Part detection — operator confirmation",
-                    $"{location}\n\nLook at the centered pocket in the camera. Is a component present?\n\nYES = occupied. NO = empty. Only answer NO if you can see an empty pocket.");
+                    !(service is IPocketOperatorConfirmation popup))
+                    return PocketOperatorChoice.Abort;
+                return await popup.ConfirmPocketAsync(location);
             }, token);
 
         public static PocketPresenceDecision Evaluate(double[] sample,double[] occupied,double[] empty)

@@ -853,6 +853,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         PlacementStatus="Part detection uncertain. Waiting for operator confirmation.";
                         var answer = await TapePocketPresence.ConfirmUnknownAtPocketAsync(true,
                             _verifiedPresence, $"Auto feeder {feeder.Name}", CancellationToken.None);
+                        if(answer==PocketPresenceDecision.OperatorAborted)
+                            throw new InvalidOperationException("Operator aborted pocket inspection. No further feed or pick.");
                         await WaitGeometryIdleAsync(machine,feeder);
                         var after = await machine.GetCurrentLocationAsync(5000);
                         await WaitGeometryIdleAsync(machine,feeder);
