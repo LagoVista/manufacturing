@@ -207,3 +207,7 @@ Strip calibration now uses the same runtime pocket rectangle expectation and com
 ## Serial acknowledgement settling — November 30
 
 Busy includes outstanding serial bytes, including a read-only M114 position request whose payload can arrive before its ACK. Strip calibration now waits for consecutive quiet samples before/after position readback and after profile/vision transitions. Pocket optical sampling pauses during transient serial traffic without classifying or initiating motion; persistent non-idle/context loss stops with queue diagnostics. Guided origin save also reuses bounded automatic corner centering after the barcode excursion, retaining fresh centered evidence and existing safety gates. Machine acceptance pending.
+
+## Shared occupancy decision and operator fallback — November 30
+
+Automatic feeder validation and strip feeder calibration share TapePocketPresence.EvaluateConsensus and the operator YES/NO decision boundary. A known result never prompts. A verified centered pocket with unknown occupancy prompts whether a component is present; YES means occupied, NO means empty. Missing geometry, lost context, or unavailable confirmation stops the supervised workflow; no automatic teaching or inventory changes from a prompt. The strip runner separately records geometry evidence and operator-confirmed occupancy and saves a newly found index through the existing feeder API. Auto validation retains its existing three-advance bound and strip search retains ten additional pockets. Physical and WPF acceptance pending.

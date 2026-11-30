@@ -1,5 +1,11 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using LagoVista.Core.Interfaces;
+using LagoVista.Core.IOC;
+using LagoVista.Core.PlatformSupport;
 
 namespace LagoVista.PickAndPlace.Models
 {
@@ -72,6 +78,47 @@ namespace LagoVista.PickAndPlace.Models
             var b=Distance(sample,empty);
             return FormattableString.Invariant($"Distance: occupied {a:F3} / empty {b:F3} | Match max occupied {OccupiedMatchLimit(separation):F3} / empty {EmptyMatchLimit(separation):F3} | Separation {separation:F3}");
         }
+
+        public static PocketPresenceDecision EvaluateConsensus(IReadOnlyList<double[]> samples,
+            double[] occupied, double[] empty)
+        {
+            if (samples == null || samples.Count != 3 || samples.Any(s => !Valid(s)) ||
+                samples.Any(a => samples.Any(b => Distance(a,b) > 0.045)))
+                return PocketPresenceDecision.Ambiguous;
+            var first = Evaluate(samples[0], occupied, empty);
+            return samples.All(s => Evaluate(s, occupied, empty) == first)
+                ? first : PocketPresenceDecision.Ambiguous;
+        }
+
+        // The shared decision boundary. Never ask about occupancy when the
+        // pocket geometry is missing, nor override a confident optical result.
+        public static async Task<PocketPresenceDecision> ResolveUnknownAsync(
+            bool geometryVerified, PocketPresenceDecision decision,
+            Func<Task<bool?>> ask, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!geometryVerified)
+                return PocketPresenceDecision.CameraUnavailable;
+            if (decision == PocketPresenceDecision.Present || decision == PocketPresenceDecision.Empty)
+                return decision;
+            if (decision != PocketPresenceDecision.Ambiguous || ask == null)
+                return decision;
+            var answer = await ask();
+            token.ThrowIfCancellationRequested();
+            return answer == true ? PocketPresenceDecision.Present :
+                answer == false ? PocketPresenceDecision.Empty : PocketPresenceDecision.Ambiguous;
+        }
+
+        public static Task<PocketPresenceDecision> ConfirmUnknownAtPocketAsync(
+            bool geometryVerified, PocketPresenceDecision decision, string location, CancellationToken token)
+            => ResolveUnknownAsync(geometryVerified, decision, async () =>
+            {
+                if (!SLWIOC.TryResolve(typeof(IPopupServices), out var service) ||
+                    !(service is IPopupServices popup))
+                    return (bool?)null;
+                return await popup.ConfirmAsync("Part detection — operator confirmation",
+                    $"{location}\n\nLook at the centered pocket in the camera. Is a component present?\n\nYES = occupied. NO = empty. Only answer NO if you can see an empty pocket.");
+            }, token);
 
         public static PocketPresenceDecision Evaluate(double[] sample,double[] occupied,double[] empty)
         {
@@ -158,7 +205,7 @@ namespace LagoVista.PickAndPlace.Models
             var first=TapePocketPresence.Evaluate(_samples[0],occupied,empty);
             var spread=_samples.Max(a=>_samples.Max(b=>TapePocketPresence.Distance(a,b)));
             var agree=_samples.All(a=>TapePocketPresence.Evaluate(a,occupied,empty)==first);
-            _result=spread<=0.045 && agree ? first : PocketPresenceDecision.Ambiguous;
+            _result=TapePocketPresence.EvaluateConsensus(_samples,occupied,empty);
             Diagnostic=FormattableString.Invariant($"{match} | Spread {spread:F3} (max 0.045)")+
                 (spread>0.045 ? " | Unstable appearance" : !agree ? " | Frames disagree" :
                     first==PocketPresenceDecision.Ambiguous ? " | No confident match" : "");

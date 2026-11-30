@@ -13,7 +13,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             var origin = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.FeederOrigin);
             var tape = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.InstalledTape);
             Assert.That(origin.Version, Is.EqualTo(4));
-            Assert.That(tape.Version, Is.EqualTo(5));
+            Assert.That(tape.Version, Is.EqualTo(6));
             Assert.That(origin.Steps.Select(x => x.Key).ToArray(),
                 Is.EqualTo(new[] { "approach-origin", "center-fiducial", "save-origin" }));
             Assert.That(tape.Steps.Select(x => x.Key).ToArray(),
@@ -36,7 +36,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         public void NewVersionRequiresVisionProofForBothPocketSteps()
         {
             var definition = StripFeederProcedureDefinition.Create();
-            Assert.That(definition.Version, Is.EqualTo(3));
+            Assert.That(definition.Version, Is.EqualTo(4));
             Assert.That(definition.Steps.Count, Is.EqualTo(7));
             Assert.That(definition.Steps.Single(s => s.Key == "verify-current-part").RequiredVerification,
                 Is.EqualTo(MachineOperationVerificationKind.VisionVerified));

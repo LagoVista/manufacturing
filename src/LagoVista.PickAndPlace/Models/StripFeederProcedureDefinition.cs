@@ -4,7 +4,7 @@ using System.Linq;
 namespace LagoVista.PickAndPlace.Models
 {
     /// <summary>
-    /// Client v3 / installed-tape v5 use verified pocket geometry, learned
+    /// Client v4 / installed-tape v6 use verified pocket geometry, learned
     /// occupancy and bounded current-index search. The feeder-origin contract
     /// remains v4. Published v1 remains unchanged.
     /// </summary>
@@ -41,7 +41,7 @@ namespace LagoVista.PickAndPlace.Models
             }
             else
             {
-                definition.Version = 5;
+                definition.Version = 6;
                 definition.Key = "strip-feeder-installed-tape";
                 definition.Title = "Verify installed tape";
                 definition.Steps = definition.Steps.Skip(3)
@@ -54,15 +54,15 @@ namespace LagoVista.PickAndPlace.Models
         public static MachineOperationDefinition Create()
         {
             var definition = StripFeederCalibrationDefinition.Create();
-            definition.Version = 3;
+            definition.Version = 4;
             var present = definition.Steps.Single(s => s.Key == "verify-current-part");
             present.RequiredVerification = MachineOperationVerificationKind.VisionVerified;
             present.Instructions =
-                "Verify centered pocket geometry and learned occupancy; search up to ten additional verified empty pockets and save a newly found current index.";
+                "Verify centered pocket geometry and determine occupancy using shared vision or operator confirmation; search up to ten additional verified empty pockets and save a newly found current index.";
             var empty = definition.Steps.Single(s => s.Key == "verify-previous-empty");
             empty.RequiredVerification = MachineOperationVerificationKind.VisionVerified;
             empty.Instructions =
-                "Require verified empty pocket geometry and appearance, including the previous pocket already observed during a search.";
+                "Require verified pocket geometry and empty occupancy from shared vision or operator confirmation, including the previous pocket already observed during a search.";
             return definition;
         }
     }

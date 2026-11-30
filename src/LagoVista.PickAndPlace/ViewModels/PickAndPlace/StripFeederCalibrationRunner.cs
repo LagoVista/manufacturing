@@ -54,6 +54,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private int? _savedCurrentIndex;
         private int? _lastVerifiedEmpty;
         private string _lastEmptyProof;
+        private bool _lastEmptyOperatorConfirmed;
         private string _pocketPresenceContext;
         private int ExpectedCurrentIndex => _savedCurrentIndex ?? (Current.Target.StartingPartIndex ?? 0);
         private readonly Func<StripFeeder, Task<InvokeResult>> _saveFeeder;
@@ -360,6 +361,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     _searchIndex = null;
                     _lastVerifiedEmpty = null;
                     _lastEmptyProof = null;
+                    _lastEmptyOperatorConfirmed = false;
                 }
             }
             StatusText = "Retry is ready. Press the primary action to repeat only this step.";
@@ -987,7 +989,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             if (previous && _lastVerifiedEmpty == ExpectedCurrentIndex - 1)
             {
-                RecordPocketProof("verify-previous-empty", _lastEmptyProof, false);
+                RecordPocketProof("verify-previous-empty", _lastEmptyProof, false, _lastEmptyOperatorConfirmed);
                 _session.CompleteActiveStep("verify-previous-empty", DateTimeOffset.UtcNow);
                 StatusText = "Previous pocket already verified empty during search.";
                 Signal();
@@ -1097,21 +1099,35 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             key == VisionProfile.VisionProfile_PartInBlackTape ||
             key == VisionProfile.VisionProfile_PartInClearTape;
 
-        private void RecordPocketProof(string key, string proof, bool saved)
+        private void RecordPocketProof(string key, string proof, bool saved, bool operatorConfirmed = false)
         {
+            // Vision proof attests only to geometry when the person supplies
+            // occupancy. Preserve the separate source of the decision.
             _session.RecordEvidence(new MachineOperationEvidence
             {
                 RunId = Current.RunId,
                 StepKey = key,
-                Name = saved ? "Verified and saved current pocket index" : "Verified pocket geometry and appearance",
-                Value = proof,
-                Source = "Position camera / shared pocket geometry and learned appearance",
+                Name = operatorConfirmed ? "Verified centered pocket geometry" :
+                    saved ? "Verified and saved current pocket index" : "Verified pocket geometry and appearance",
+                Value = operatorConfirmed ? "Fresh centered pocket geometry; occupancy recorded separately." : proof,
+                Source = operatorConfirmed ? "Position camera / shared pocket geometry" :
+                    "Position camera / shared pocket geometry and learned appearance",
                 Verification = MachineOperationVerificationKind.VisionVerified,
-                Saved = saved,
+                Saved = saved && !operatorConfirmed,
                 CapturedAtUtc = DateTimeOffset.UtcNow,
                 VisionProfileKey = _pocketProfileKey,
                 PixelsPerMm = _pocketCameraScale
             });
+            if (operatorConfirmed)
+                _session.RecordEvidence(new MachineOperationEvidence
+                {
+                    RunId = Current.RunId, StepKey = key,
+                    Name = "Operator confirmed pocket occupancy",
+                    Value = proof, Source = "Operator YES/NO confirmation at centered pocket",
+                    Verification = MachineOperationVerificationKind.OperatorConfirmed,
+                    Saved = saved, CapturedAtUtc = DateTimeOffset.UtcNow,
+                    VisionProfileKey = _pocketProfileKey, PixelsPerMm = _pocketCameraScale
+                });
         }
 
         private async Task<MachineOperationActionResult> VerifyPocketAsync(
@@ -1130,6 +1146,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             PocketPresenceDecision decision = PocketPresenceDecision.Ambiguous;
             Point2D<double> measured = null;
+            bool operatorConfirmed = false;
             await using (var illumination = await _machine.BeginTopCameraAcquisitionAsync(30000, token))
             {
                 // Same fresh geometry, correction bounds and three-frame
@@ -1229,9 +1246,41 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     if (correctionSent)
                         continue;
                     if (measured == null)
-                        return Block(geometrySeen
-                            ? $"Pocket {_pocketIndex}: occupancy unknown. Teach compatible occupied and empty references; saved index unchanged."
-                            : $"Pocket {_pocketIndex}: no stable pocket geometry found. Search stopped; saved index unchanged.");
+                    {
+                        // Unknown occupancy is a human decision, not a missing
+                        // pocket. Require fresh centered geometry before and
+                        // after asking; no movement while waiting for the answer.
+                        var atPrompt = await ReadSettledPositionAsync(token);
+                        illumination.ThrowIfInvalid();
+                        if (!geometrySeen || !atPrompt.Successful || !PocketContextReady(out reason) ||
+                            Current.Status != MachineOperationRunStatus.Running ||
+                            BoardRigidTransform.Distance(atPrompt.Result, before.Result) > 0.02 ||
+                            !PocketCalibrationObservation.TryTarget(capture.LatestPocketCalibration,
+                                epoch, settled, DateTimeOffset.UtcNow, _pocketCameraId, _pocketProfileKey,
+                                _pocketCameraScale, profile.StabilizationCount, atPrompt.Result, approach,
+                                area, out _, out var promptResidual) ||
+                            promptResidual > PocketCalibrationObservation.CenterToleranceMm)
+                            return Block($"Pocket {_pocketIndex}: no stable centered pocket geometry. Search stopped; saved index unchanged.");
+                        StatusText = $"Pocket {_pocketIndex}: occupancy uncertain; waiting for operator YES/NO.";
+                        Signal();
+                        decision = await TapePocketPresence.ConfirmUnknownAtPocketAsync(true,
+                            PocketPresenceDecision.Ambiguous, $"Strip feeder {_feeder.Name}, row {_row.RowIndex}, pocket {_pocketIndex}", token);
+                        if (decision != PocketPresenceDecision.Present && decision != PocketPresenceDecision.Empty)
+                            return Block("Operator confirmation unavailable; saved index unchanged.");
+                        var afterPrompt = await ReadSettledPositionAsync(token);
+                        illumination.ThrowIfInvalid();
+                        if (!afterPrompt.Successful || !PocketContextReady(out reason) ||
+                            Current.Status != MachineOperationRunStatus.Running ||
+                            BoardRigidTransform.Distance(atPrompt.Result, afterPrompt.Result) > 0.02 ||
+                            !PocketCalibrationObservation.TryTarget(capture.LatestPocketCalibration,
+                                epoch, settled, DateTimeOffset.UtcNow, _pocketCameraId, _pocketProfileKey,
+                                _pocketCameraScale, profile.StabilizationCount, afterPrompt.Result, approach,
+                                area, out _, out var finalResidual) ||
+                            finalResidual > PocketCalibrationObservation.CenterToleranceMm)
+                            return Block("Pocket or camera context changed during operator confirmation; saved index unchanged.");
+                        operatorConfirmed = true;
+                        measured = afterPrompt.Result;
+                    }
                     break;
                 }
                 illumination.ThrowIfInvalid();
@@ -1244,7 +1293,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Pocket verification did not complete.");
             var key = previous ? "verify-previous-empty" : "verify-current-part";
-            var proof = $"{decision}: pocket {_pocketIndex}; X {measured.X:F3}, Y {measured.Y:F3}; fresh centered pocket and three-frame appearance consensus.";
+            var proof = $"{decision}: pocket {_pocketIndex}; X {measured.X:F3}, Y {measured.Y:F3}; fresh centered pocket and " +
+                (operatorConfirmed ? "operator YES/NO confirmation." : "three-frame appearance consensus.");
             _approachedPocketStep = null;
             _pocketTarget = null;
 
@@ -1254,7 +1304,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 _lastVerifiedEmpty = _pocketIndex;
                 _lastEmptyProof = proof;
-                RecordPocketProof(key, proof, false);
+                _lastEmptyOperatorConfirmed = operatorConfirmed;
+                RecordPocketProof(key, proof, false, operatorConfirmed);
                 if (!FeederPocketVerificationMath.TryAdvanceSearch(
                     Current.Target.StartingPartIndex ?? 0, _pocketIndex, _row.PartCapacity,
                     decision, out var next))
@@ -1285,7 +1336,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (Current.Status != MachineOperationRunStatus.Running)
                     return Result(false, "Index save finished after cancellation. Reload the feeder before continuing.");
             }
-            RecordPocketProof(key, proof, changed);
+            RecordPocketProof(key, proof, changed, operatorConfirmed);
             _session.CompleteActiveStep(key, DateTimeOffset.UtcNow);
             MeasurementText = proof;
             StatusText = proof;

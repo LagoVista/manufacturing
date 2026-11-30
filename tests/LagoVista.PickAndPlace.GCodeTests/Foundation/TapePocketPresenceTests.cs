@@ -3,11 +3,43 @@ using System.Collections.Generic;
 using LagoVista.Manufacturing.Models;
 using LagoVista.PickAndPlace.Models;
 using NUnit.Framework;
+using System.Threading;
+using System.Threading.Tasks;
 namespace LagoVista.PickAndPlace.GCodeTests
 {
     public class TapePocketPresenceTests
     {
         private static double[] S(double value)=>Enumerable.Repeat(value,TapePocketPresence.FeatureCount).ToArray();
+        [TestCase(true, PocketPresenceDecision.Ambiguous, true, PocketPresenceDecision.Present, 1)]
+        [TestCase(true, PocketPresenceDecision.Ambiguous, false, PocketPresenceDecision.Empty, 1)]
+        [TestCase(true, PocketPresenceDecision.Ambiguous, null, PocketPresenceDecision.Ambiguous, 1)]
+        [TestCase(false, PocketPresenceDecision.Ambiguous, false, PocketPresenceDecision.CameraUnavailable, 0)]
+        [TestCase(true, PocketPresenceDecision.Present, false, PocketPresenceDecision.Present, 0)]
+        [TestCase(true, PocketPresenceDecision.Empty, true, PocketPresenceDecision.Empty, 0)]
+        [TestCase(true, PocketPresenceDecision.CameraUnavailable, true, PocketPresenceDecision.CameraUnavailable, 0)]
+        public async Task SharedDecisionAsksOnlyForUnknownVerifiedPocket(bool geometry,
+            PocketPresenceDecision optical, bool? answer, PocketPresenceDecision expected, int prompts)
+        {
+            var calls=0;
+            var result=await TapePocketPresence.ResolveUnknownAsync(geometry,optical,
+                ()=> { calls++; return Task.FromResult(answer); },CancellationToken.None);
+            Assert.That(result,Is.EqualTo(expected));
+            Assert.That(calls,Is.EqualTo(prompts));
+        }
+
+        [Test]
+        public void SharedConsensusRequiresThreeConsistentSamples()
+        {
+            Assert.That(TapePocketPresence.EvaluateConsensus(new[]{S(.5),S(.5),S(.5)},S(.5),S(.2)),
+                Is.EqualTo(PocketPresenceDecision.Present));
+            Assert.That(TapePocketPresence.EvaluateConsensus(new[]{S(.2),S(.2),S(.2)},S(.5),S(.2)),
+                Is.EqualTo(PocketPresenceDecision.Empty));
+            Assert.That(TapePocketPresence.EvaluateConsensus(new[]{S(.2),S(.5),S(.2)},S(.5),S(.2)),
+                Is.EqualTo(PocketPresenceDecision.Ambiguous));
+            Assert.That(TapePocketPresence.EvaluateConsensus(new[]{S(.5),S(.5)},S(.5),S(.2)),
+                Is.EqualTo(PocketPresenceDecision.Ambiguous));
+        }
+
         [Test]
         public void PackageDefaultsSharedAcrossComponents()
         {

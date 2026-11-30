@@ -837,6 +837,35 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         break;
                     }
 
+                    if(!teachOccupied.HasValue && _verifiedPresence==PocketPresenceDecision.Ambiguous)
+                    {
+                        Check();
+                        var context = _verifiedPresenceContext;
+                        var pocket = _verifiedPocket;
+                        await WaitGeometryIdleAsync(machine,feeder);
+                        var before = await machine.GetCurrentLocationAsync(5000);
+                        await WaitGeometryIdleAsync(machine,feeder);
+                        Check();
+                        if(pocket==null || !before.Successful ||
+                            BoardRigidTransform.Distance(before.Result,pocket)>0.1 ||
+                            context!=PresenceContext(machine,feeder))
+                            throw new InvalidOperationException("Pocket context changed before operator confirmation.");
+                        PlacementStatus="Part detection uncertain. Waiting for operator confirmation.";
+                        var answer = await TapePocketPresence.ConfirmUnknownAtPocketAsync(true,
+                            _verifiedPresence, $"Auto feeder {feeder.Name}", CancellationToken.None);
+                        await WaitGeometryIdleAsync(machine,feeder);
+                        var after = await machine.GetCurrentLocationAsync(5000);
+                        await WaitGeometryIdleAsync(machine,feeder);
+                        Check();
+                        if(!after.Successful || BoardRigidTransform.Distance(before.Result,after.Result)>0.02 ||
+                            context!=PresenceContext(machine,feeder))
+                            throw new InvalidOperationException("Pocket moved or vision context changed during operator confirmation.");
+                        if(answer!=PocketPresenceDecision.Present && answer!=PocketPresenceDecision.Empty)
+                            throw new InvalidOperationException("Operator confirmation unavailable. Validation stopped.");
+                        _verifiedPresence=answer;
+                        _presenceReferenceSource+=" / operator confirmed";
+                    }
+
                     if(teachOccupied.HasValue)
                     {
                         if(sessionOnly) StoreSessionPresence(machine,feeder,session,teachOccupied.Value);
@@ -1586,9 +1615,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                     _presenceReferenceSource="session / catalog";
                                 }
                                 ShowPresenceReferences(reference.Occupied,reference.Empty,_presenceReferenceSource);
-                                var first=TapePocketPresence.Evaluate(samples[0],reference.Occupied,reference.Empty);
-                                if(samples.All(s=>TapePocketPresence.Evaluate(s,reference.Occupied,reference.Empty)==first))
-                                    _verifiedPresence=first;
+                                _verifiedPresence=TapePocketPresence.EvaluateConsensus(samples,reference.Occupied,reference.Empty);
                             }
                             var measuredOffset=target-observationLandmark;
                             PlacementStatus=$"Pocket verified centered: residual {residual:F3} mm; measured pickup offset {FormatGeometry(measuredOffset)} mm. Not saved. {PresenceSummary(_verifiedPresence)}.";
