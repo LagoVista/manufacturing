@@ -176,6 +176,8 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(scan.IsComplete, Is.False);
             Assert.That(scan.FeederId, Is.Null);
             Assert.That(scan.Status, Does.Contain("CHECK FAILED"));
+            Assert.That(scan.Status, Does.Contain("check bar 2.00x, expected 1.00x"));
+            Assert.That(scan.Status, Does.Contain("all bar widths [1:5.00x"));
         }
 
         [Test]
