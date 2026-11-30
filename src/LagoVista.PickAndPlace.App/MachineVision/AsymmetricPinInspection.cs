@@ -43,7 +43,12 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                     var x=(moments.M10/moments.M00-size.Width/2.0)/scale;
                     var y=(moments.M01/moments.M00-size.Height/2.0)/scale;
                     if(Math.Sqrt(x*x+y*y)>radius) continue;
-                    pins.Add(new AsymmetricPinPattern.Pin(x,y));
+                    var rect=CvInvoke.MinAreaRect(contour);
+                    var shortSide=Math.Min(rect.Size.Width,rect.Size.Height);
+                    var longSide=Math.Max(rect.Size.Width,rect.Size.Height);
+                    double? axis=shortSide>0 && longSide/shortSide>=1.35
+                        ? rect.Angle+(rect.Size.Width<rect.Size.Height?90:0) : (double?)null;
+                    pins.Add(new AsymmetricPinPattern.Pin(x,y,axis));
                 }
             }
             var pose=AsymmetricPinPattern.Fit(pins,expectation.AsymmetricPinCount);

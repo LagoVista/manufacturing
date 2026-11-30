@@ -14,7 +14,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
                 : new[]{(-0.85,-0.95),(-0.85,0.95),(0.85,-0.95),(0.85,0.0),(0.85,0.95)};
             return raw.Select(p=>new AsymmetricPinPattern.Pin(
                 0.12+p.Item1*Math.Cos(rad)-p.Item2*Math.Sin(rad),
-                -0.09+p.Item1*Math.Sin(rad)+p.Item2*Math.Cos(rad))).Reverse().ToArray();
+                -0.09+p.Item1*Math.Sin(rad)+p.Item2*Math.Cos(rad),angle)).Reverse().ToArray();
         }
         [TestCase(3,0)][TestCase(3,45)][TestCase(3,180)][TestCase(3,270)]
         [TestCase(5,0)][TestCase(5,45)][TestCase(5,90)][TestCase(5,180)][TestCase(5,359)]
@@ -26,6 +26,14 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(pose.Y,Is.EqualTo(-0.09).Within(0.001));
             Assert.That(AsymmetricPinPattern.AngleDelta(pose.Angle,angle),Is.EqualTo(0).Within(0.001));
         }
+        [Test]
+        public void NearlyEquilateralThreePinPatternNeedsDirectionalEvidence()
+        {
+            var pins=Pins(3,0).Select(p=>new AsymmetricPinPattern.Pin(p.X,p.Y)).ToArray();
+            Assert.That(AsymmetricPinPattern.Fit(pins,3),Is.Null);
+            Assert.That(AsymmetricPinPattern.Fit(Pins(3,0),3),Is.Not.Null);
+        }
+
         [Test]
         public void RejectsMissingExtraOrMisalignedPins()
         {

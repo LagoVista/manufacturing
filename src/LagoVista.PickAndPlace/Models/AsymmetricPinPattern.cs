@@ -9,7 +9,7 @@ namespace LagoVista.PickAndPlace.Models
     // one/three-terminal row. It is not yet a PCB placement angle or pin-1 ID.
     public static class AsymmetricPinPattern
     {
-        public sealed record Pin(double X, double Y);
+        public sealed record Pin(double X, double Y, double? Axis = null);
         public sealed record Pose(double X, double Y, double Angle, double Span, double Across, IReadOnlyList<Pin> Pins);
 
         public static int PinCountForPackage(string key) => key?.Trim().ToLowerInvariant() switch
@@ -60,6 +60,16 @@ namespace LagoVista.PickAndPlace.Models
                 if (other.Where((p,k) => Math.Abs(p.Along-expected[k])>0.18).Any()) continue;
                 var sign = Math.Sign(across);
                 var angle = (Math.Atan2(ny*sign,nx*sign)*180/Math.PI+360)%360;
+                // Three centroids can approximate an equilateral triangle.
+                // An elongated terminal's undirected long axis should point
+                // across the package, not along the row. Round blobs provide
+                // no axis evidence. Never invent orientation from ambiguity.
+                var directed = pins.Where(p => p.Axis.HasValue && double.IsFinite(p.Axis.Value)).ToArray();
+                if (directed.Length >= 2 && directed.Any(p =>
+                {
+                    var delta=Math.Abs(AngleDelta(p.Axis.Value,angle));
+                    return Math.Min(delta,180-delta)>25;
+                })) continue;
                 matches.Add(new Pose(mx+nx*across/2,my+ny*across/2,angle,span,Math.Abs(across),pins.ToArray()));
             }
             return matches.Count == 1 ? matches[0] : null;
