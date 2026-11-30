@@ -26,13 +26,15 @@ namespace LagoVista.PickAndPlace.Operations
             Func<MachineOperationRunSnapshot> snapshot,
             Func<CancellationToken, Task<MachineOperationActionResult>> executeNext,
             Func<CancellationToken, Task<bool>> persistCheckpoint,
-            CancellationToken token)
+            CancellationToken token, int maxActions = MaxActions)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (executeNext == null) throw new ArgumentNullException(nameof(executeNext));
             if (persistCheckpoint == null) throw new ArgumentNullException(nameof(persistCheckpoint));
 
-            for (var actionCount = 0; actionCount < MaxActions; actionCount++)
+            if (maxActions < 1 || maxActions > 100)
+                throw new ArgumentOutOfRangeException(nameof(maxActions));
+            for (var actionCount = 0; actionCount < maxActions; actionCount++)
             {
                 token.ThrowIfCancellationRequested();
                 var current = snapshot();
@@ -58,10 +60,12 @@ namespace LagoVista.PickAndPlace.Operations
                     return new Outcome { Message = "Procedure history checkpoint did not save.", Actions = actionCount + 1 };
             }
 
+            if (snapshot()?.Status == MachineOperationRunStatus.Completed)
+                return new Outcome { Completed = true, Message = "Procedure completed.", Actions = maxActions };
             return new Outcome
             {
                 Message = "Procedure reached its bounded transition limit; reset and inspect before retry.",
-                Actions = MaxActions
+                Actions = maxActions
             };
         }
     }

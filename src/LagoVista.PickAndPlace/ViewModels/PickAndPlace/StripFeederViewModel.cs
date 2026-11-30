@@ -255,7 +255,17 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 // No WPF button is involved in normal step-to-step progress.
                 var outcome = await MachineOperationProcedureExecutor.RunAsync(
                     () => operation.Current,
-                    token => operation.ExecuteAutoNextAsync(token),
+                    async token =>
+                    {
+                        var result = await operation.ExecuteAutoNextAsync(token);
+                        if (ReferenceEquals(operation, _feederCalibration) && CurrentRow != null &&
+                            CurrentPartIndex != CurrentRow.CurrentPartIndex)
+                        {
+                            CurrentPartIndex = CurrentRow.CurrentPartIndex;
+                            AvailablePartsInFeederRow = TotalPartsInFeederRow - CurrentRow.CurrentPartIndex;
+                        }
+                        return result;
+                    },
                     async token =>
                     {
                         if (!ReferenceEquals(operation, _feederCalibration) ||
@@ -265,7 +275,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         await SaveFeederCalibrationRunHistoryAsync(operation);
                         return _pendingHistorySnapshot == null;
                     },
-                    System.Threading.CancellationToken.None);
+                    System.Threading.CancellationToken.None,
+                    maxActions: MachineOperationProcedureExecutor.MaxActions + 2 * FeederPocketVerificationMath.MaxAdditionalPockets);
 
                 if (ReferenceEquals(operation, _feederCalibration))
                     _calibrationProcedureStatus = outcome.Completed

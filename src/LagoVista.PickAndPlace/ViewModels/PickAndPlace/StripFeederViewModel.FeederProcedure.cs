@@ -143,7 +143,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     {
                         await SaveFeederCalibrationRunHistoryAsync(operation);
                         return _pendingHistorySnapshot == null;
-                    }, token);
+                    }, token, maxActions: scope == StripFeederCalibrationScope.InstalledTape
+                        ? MachineOperationProcedureExecutor.MaxActions + 2 * FeederPocketVerificationMath.MaxAdditionalPockets
+                        : MachineOperationProcedureExecutor.MaxActions);
 
                 RefreshFlowStepEvidence(operation, rowKey);
                 if (!outcome.Completed)

@@ -74,6 +74,24 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public async Task LongerStripSearchCompletesAtExplicitBound()
+        {
+            var snapshot = new MachineOperationRunSnapshot { Status = MachineOperationRunStatus.Running };
+            var actions = 0;
+            var outcome = await MachineOperationProcedureExecutor.RunAsync(
+                () => snapshot,
+                token =>
+                {
+                    if (++actions == 28)
+                        snapshot.Status = MachineOperationRunStatus.Completed;
+                    return Task.FromResult(new MachineOperationActionResult { Successful = true });
+                },
+                token => Task.FromResult(true), CancellationToken.None, maxActions: 28);
+            Assert.That(outcome.Completed, Is.True);
+            Assert.That(outcome.Actions, Is.EqualTo(28));
+        }
+
+        [Test]
         public async Task StopsAtBoundedTransitionLimit()
         {
             var snapshot = new MachineOperationRunSnapshot { Status = MachineOperationRunStatus.Running };
