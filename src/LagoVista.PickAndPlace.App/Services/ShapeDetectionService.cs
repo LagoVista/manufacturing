@@ -110,6 +110,51 @@ namespace LagoVista.PickAndPlace.App.Services
                 foreground,thickness,LineType.AntiAlias);
         }
 
+        // Held-part inspection only: draw the actual rotated vertices with
+        // a single-pixel line so the overlay doesn't obscure small terminals.
+        private static void DrawHeldPartOverlay(IInputOutputArray image, Size size,
+            MVLocatedRectangle part, double scale, System.Drawing.Color color)
+        {
+            var rect = part.RotatedRect;
+            var vertices = rect.GetVertices();
+            var ink = new Bgr(color).MCvScalar;
+            for (int j = 0; j < vertices.Length; j++)
+                CvInvoke.Line(image, Point.Round(vertices[j]), Point.Round(vertices[(j + 1) % vertices.Length]),
+                    ink, 1, LineType.AntiAlias);
+
+            if (!double.IsFinite(scale) || scale <= 0) return;
+            var label = $"{Math.Max(rect.Size.Width, rect.Size.Height) / scale:F2} x {Math.Min(rect.Size.Width, rect.Size.Height) / scale:F2} mm";
+            if (part.IsHeldPreview) label += " (hold)";
+            var font = Math.Max(0.38, Math.Min(0.85, size.Width / 1800.0));
+            const int thickness = 1;
+            var gap = Math.Max(7, size.Width / 120);
+            var baseline = 0;
+            var extent = CvInvoke.GetTextSize(label, FontFace.HersheySimplex, font, thickness, ref baseline);
+            var right = (int)Math.Ceiling(vertices.Max(p => p.X));
+            var left = (int)Math.Floor(vertices.Min(p => p.X));
+            var top = (int)Math.Floor(vertices.Min(p => p.Y));
+            var bottom = (int)Math.Ceiling(vertices.Max(p => p.Y));
+            var x = right + gap;
+            var y = top + extent.Height;
+            if (x + extent.Width + gap >= size.Width)
+            {
+                x = left - extent.Width - gap;
+                if (x < gap)
+                {
+                    x = (int)rect.Center.X - extent.Width / 2;
+                    y = bottom + gap + extent.Height;
+                    if (y + baseline + gap >= size.Height) y = top - gap;
+                }
+            }
+            x = Math.Max(2, Math.Min(x, size.Width - extent.Width - 2));
+            y = Math.Max(extent.Height + 2, Math.Min(y, size.Height - baseline - 2));
+            var at = new Point(x, y);
+            CvInvoke.PutText(image, label, at, FontFace.HersheySimplex, font,
+                new MCvScalar(0, 0, 0), thickness + 2, LineType.AntiAlias);
+            CvInvoke.PutText(image, label, at, FontFace.HersheySimplex, font,
+                ink, thickness, LineType.AntiAlias);
+        }
+
         private void RenderOutput(IMVImage<IInputOutputArray> img, MachineCamera camera, System.Drawing.Size size)
         {
             // During final stationary disc proof, the WPF overlay is the only
@@ -762,7 +807,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                     if (best != null)
                                     {
                                         var color = best.Stabilized && !best.IsHeldPreview ? System.Drawing.Color.Lime : System.Drawing.Color.Yellow;
-                                        _imageHelper.DrawRect(new MVImage<IInputOutputArray>(display), profile.ZoomLevel, best, color);
+                                        DrawHeldPartOverlay(display, size, best, camera.EffectivePixelsPerMM, color);
                                         var offset = best.OffsetPixels;
                                         var scale = camera.EffectivePixelsPerMM;
                                         if (double.IsFinite(scale) && scale > 0)
