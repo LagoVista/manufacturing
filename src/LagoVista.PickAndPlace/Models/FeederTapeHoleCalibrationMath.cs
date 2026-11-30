@@ -94,6 +94,46 @@ namespace LagoVista.PickAndPlace.Models
             return true;
         }
 
+        // Sprocket holes are 4 mm apart, regardless of component pitch.
+        public const double SprocketPitchMm = 4.0;
+        public const int ReverseReferenceIntervals = 5;
+
+        public static bool TryReverseFeedStart(Point2D<double> calculatedLeadingHole,
+            bool vertical, double feederLengthMm, out Point2D<double> feedStart)
+            => TryApproximateLastHole(calculatedLeadingHole, vertical, feederLengthMm,
+                SprocketPitchMm, out feedStart);
+
+        public static bool TryReverseSecondReference(Point2D<double> measuredFeedStart,
+            bool vertical, double feederLengthMm, out Point2D<double> second)
+        {
+            second = null;
+            if (measuredFeedStart == null || !Finite(measuredFeedStart.X) ||
+                !Finite(measuredFeedStart.Y) || !Finite(feederLengthMm) || feederLengthMm <= 0)
+                return false;
+            var intervals = Math.Min(ReverseReferenceIntervals,
+                Math.Floor(feederLengthMm / SprocketPitchMm) - 1);
+            if (intervals < 1)
+                return false;
+            var span = intervals * SprocketPitchMm;
+            second = vertical
+                ? new Point2D<double>(measuredFeedStart.X, measuredFeedStart.Y + span)
+                : new Point2D<double>(measuredFeedStart.X - span, measuredFeedStart.Y);
+            return true;
+        }
+
+        // Preserve the persisted contract: offsets always ascend in feeder-local
+        // X, even if the higher-X feed-start hole was observed first.
+        public static bool TryOrderReferences(Point2D<double> observedFirst,
+            Point2D<double> observedSecond, bool reverse,
+            out Point2D<double> low, out Point2D<double> high)
+        {
+            low = reverse ? observedSecond : observedFirst;
+            high = reverse ? observedFirst : observedSecond;
+            return low != null && high != null &&
+                Finite(low.X) && Finite(low.Y) && Finite(high.X) && Finite(high.Y) &&
+                high.X > low.X;
+        }
+
         private static bool Finite(double value) =>
             !Double.IsNaN(value) && !Double.IsInfinity(value);
     }

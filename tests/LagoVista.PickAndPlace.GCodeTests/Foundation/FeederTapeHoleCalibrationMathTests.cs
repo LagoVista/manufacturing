@@ -63,6 +63,44 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(last.Y, Is.EqualTo(vertical ? 227.35 : 343.35).Within(0.001));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReverseStartsAtFarEndAndMeasuresTwentyMmBack(bool vertical)
+        {
+            var leading = new Point2D<double>(10, 200);
+            Assert.That(FeederTapeHoleCalibrationMath.TryReverseFeedStart(
+                leading, vertical, 120, out var first), Is.True);
+            Assert.That(first.X, Is.EqualTo(vertical ? 10 : 126));
+            Assert.That(first.Y, Is.EqualTo(vertical ? 84 : 200));
+            Assert.That(FeederTapeHoleCalibrationMath.TryReverseSecondReference(
+                first, vertical, 120, out var second), Is.True);
+            Assert.That(second.X, Is.EqualTo(vertical ? 10 : 106));
+            Assert.That(second.Y, Is.EqualTo(vertical ? 104 : 200));
+        }
+
+        [Test]
+        public void ReverseReferencesPreserveLegacyAscendingOffsetContract()
+        {
+            var feedStart = new Point2D<double>(116, 3);
+            var second = new Point2D<double>(96, 2.9);
+            Assert.That(FeederTapeHoleCalibrationMath.TryOrderReferences(feedStart,
+                second, true, out var low, out var high), Is.True);
+            Assert.That(low, Is.SameAs(second));
+            Assert.That(high, Is.SameAs(feedStart));
+            Assert.That(FeederTapeHoleCalibrationMath.TryOrderReferences(feedStart,
+                second, false, out _, out _), Is.False);
+        }
+
+        [Test]
+        public void ShortReverseFeederUsesFewerWholeSprocketIntervals()
+        {
+            Assert.That(FeederTapeHoleCalibrationMath.TryReverseSecondReference(
+                new Point2D<double>(20, 30), false, 12, out var second), Is.True);
+            Assert.That(second.X, Is.EqualTo(12));
+            Assert.That(FeederTapeHoleCalibrationMath.TryReverseSecondReference(
+                new Point2D<double>(20, 30), false, 4, out _), Is.False);
+        }
+
         [Test]
         public void InvalidPitchAndPartialCircleCannotBeUsedForCalibration()
         {

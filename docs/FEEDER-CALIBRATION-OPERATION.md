@@ -193,3 +193,9 @@ machine motion, vision rules, and persistence stay strongly typed.
 
 First get a real feeder through the operation end-to-end, then generalize
 only the parts actually reused by staging plates and other calibrations.
+
+## Direction-aware alignment follow-up — November 30
+
+Operator accepted the existing origin/barcode workflow. For reversed strips, approach the feed-start hole at the far end, then measure a second reference five 4 mm sprocket intervals (20 mm) back toward the origin, capped by available nominal feeder length. The saved pair remains ascending in feeder-local X; the existing pickup calculator therefore anchors reverse picking at the high-X reference and forward picking at the low-X reference. No schema migration or change to forward calibration. This cut assumes tape is installed at the feed-start end and covers the reference span. Physical acceptance pending; shorter actual tape may still require a shorter reference span.
+
+Next cut: share the auto-feeder verified pocket geometry and appearance classifier, search up to ten additional pockets after a verified empty pocket (never past capacity), stop on missing geometry/unknown, and only persist the discovered index after verified presence. Do not interpret absence of rectangle evidence as proof of empty tape; retain previous index on failure. No machine motion, publish or deploy performed by engineering tools.

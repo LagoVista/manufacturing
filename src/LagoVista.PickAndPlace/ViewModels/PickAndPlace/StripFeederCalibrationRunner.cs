@@ -59,6 +59,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private readonly string _referenceRowId;
         private readonly string _referenceColumnId;
         private readonly FeederOrientations _orientation;
+        private readonly FeedDirections _feedDirection;
+        private readonly double _feederLength;
+        private bool ReverseFeed => _feedDirection == FeedDirections.Backwards;
         private readonly int _rowIndex;
         private readonly double _mountX;
         private readonly double _mountY;
@@ -180,6 +183,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _referenceRowId = feeder.ReferenceHoleRow?.Id.ToString();
             _referenceColumnId = feeder.ReferenceHoleColumn?.Id.ToString();
             _orientation = feeder.Orientation.Value;
+            _feedDirection = feeder.FeedDirection.Value;
+            _feederLength = feeder.Length;
             _rowIndex = row.RowIndex;
             _mountX = feeder.MountingHoleOffset.X;
             _mountY = feeder.MountingHoleOffset.Y;
@@ -729,11 +734,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 if (_firstHoleMachinePosition == null || _firstHoleRowOffset == null)
                     return Block("First tape-hole measurement is missing.");
-                if (!FeederTapeHoleCalibrationMath.TryApproximateLastHole(
-                    _firstHoleMachinePosition,
-                    _orientation == FeederOrientations.Vertical,
-                    _feeder.Length, _getTapePitch(), out target))
-                    return Block("Feeder length and tape pitch do not define two usable holes.");
+                var vertical = _orientation == FeederOrientations.Vertical;
+                var usable = ReverseFeed
+                    ? FeederTapeHoleCalibrationMath.TryReverseSecondReference(
+                        _firstHoleMachinePosition, vertical, _feederLength, out target)
+                    : FeederTapeHoleCalibrationMath.TryApproximateLastHole(
+                        _firstHoleMachinePosition, vertical, _feederLength, _getTapePitch(), out target);
+                if (!usable)
+                    return Block("Feeder length and tape pitch do not define two usable reference holes.");
 
                 // Retain the profile used when the first hole was verified.
                 _machine.SetVisionProfile(CameraTypes.Position, _tapeProfileKey);
@@ -746,6 +754,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 if (!first.Successful || first.Result == null)
                     return Block(first.ErrorMessage ?? "Could not resolve the calculated first tape hole.");
                 target = first.Result;
+                if (ReverseFeed && !FeederTapeHoleCalibrationMath.TryReverseFeedStart(
+                    first.Result, _orientation == FeederOrientations.Vertical, _feederLength, out target))
+                    return Block("Could not calculate the reversed feed-start tape hole.");
                 if (capture?.Camera == null || capture.Profile == null)
                     return Block("Position camera or tape-hole profile is unavailable.");
 
@@ -877,13 +888,21 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 return Result(true);
             }
 
-            if (_firstHoleRowOffset == null || rowOffset.X <= _firstHoleRowOffset.X)
-                return Block("Last tape hole must be farther along the tape than the first hole.");
+            if (!FeederTapeHoleCalibrationMath.TryOrderReferences(_firstHoleRowOffset,
+                    rowOffset, ReverseFeed, out var lowReference, out var highReference))
+                return Block("Second reference hole must be farther along the selected feed direction.");
+            if (ReverseFeed)
+            {
+                if (!FeederTapeHoleCalibrationMath.TryReverseSecondReference(
+                    _firstHoleMachinePosition, vertical, _feederLength, out var expectedSecond) ||
+                    !FeederOriginCalibrationMath.SamePosition(actual.Result, expectedSecond, 1.0))
+                    return Block("Second reference hole does not match the expected sprocket interval.");
+            }
 
             var previousFirst = _row.FirstTapeHoleOffset;
             var previousLast = _row.LastTapeHoleOffset;
-            _row.FirstTapeHoleOffset = _firstHoleRowOffset;
-            _row.LastTapeHoleOffset = rowOffset;
+            _row.FirstTapeHoleOffset = lowReference;
+            _row.LastTapeHoleOffset = highReference;
             InvokeResult saved;
             try
             {
@@ -1538,6 +1557,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                      _feeder.ReferenceHoleRow?.Id.ToString() != _referenceRowId ||
                      _feeder.ReferenceHoleColumn?.Id.ToString() != _referenceColumnId ||
                      _feeder.Orientation.Value != _orientation ||
+                     _feeder.FeedDirection.Value != _feedDirection ||
+                     _feeder.Length != _feederLength ||
                      _row.RowIndex != _rowIndex ||
                      _feeder.MountingHoleOffset.X != _mountX ||
                      _feeder.MountingHoleOffset.Y != _mountY)
