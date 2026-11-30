@@ -1,6 +1,8 @@
 using LagoVista.Manufacturing.Models.Operations;
 using LagoVista.PickAndPlace.Models;
 using NUnit.Framework;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace LagoVista.PickAndPlace.GCodeTests.Foundation
 {
@@ -16,6 +18,32 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         {
             Assert.That(FeederCalibrationAutoAdvancePolicy.SerialChannelQuiet(
                 connected, busy, pending, unacknowledged), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task PositionPayloadBeforeAckWaitsForTwoConsecutiveQuietSamples()
+        {
+            var samples = new[] { false, true, false, true, true };
+            var index = 0;
+            Assert.That(await FeederCalibrationAutoAdvancePolicy.WaitForQuietAsync(
+                () => true, () => samples[index], _ => { index++; return Task.CompletedTask; },
+                CancellationToken.None), Is.True);
+            Assert.That(index, Is.EqualTo(4));
+        }
+
+        [Test]
+        public async Task PersistentBusyIsBoundedAndContextLossStopsImmediately()
+        {
+            var polls = 0;
+            Assert.That(await FeederCalibrationAutoAdvancePolicy.WaitForQuietAsync(
+                () => true, () => false, _ => { polls++; return Task.CompletedTask; },
+                CancellationToken.None), Is.False);
+            Assert.That(polls, Is.EqualTo(40));
+            polls = 0;
+            Assert.That(await FeederCalibrationAutoAdvancePolicy.WaitForQuietAsync(
+                () => polls == 0, () => false, _ => { polls++; return Task.CompletedTask; },
+                CancellationToken.None), Is.False);
+            Assert.That(polls, Is.EqualTo(1));
         }
 
         [TestCase(MachineOperationRunStatus.Pending, null, false, false, true)]

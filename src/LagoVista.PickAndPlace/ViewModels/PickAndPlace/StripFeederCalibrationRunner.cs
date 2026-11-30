@@ -248,7 +248,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 // A previous M400 may have completed before the serial Busy
                 // indicator and outstanding acknowledgements have settled.
                 // Allow guided transitions only after two quiet observations.
-                if (Current.Status == MachineOperationRunStatus.Running)
+                if (Current.Status == MachineOperationRunStatus.Running ||
+                    Current.Status == MachineOperationRunStatus.Pending)
                 {
                     var settled = await WaitForSerialQuietAsync(cancellationToken);
                     if (!settled.Successful)
@@ -458,7 +459,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (!ReadyForAction(true, false, out reason) || Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Machine context changed after the move.");
 
-            var measured = await _machine.GetCurrentLocationAsync(5000);
+            var measured = await ReadSettledPositionAsync(token);
             if (!measured.Successful || !FeederOriginCalibrationMath.SamePosition(measured.Result, point, 0.5))
                 return Block("Machine did not confirm reaching the calculated origin within 0.5 mm.");
 
@@ -499,7 +500,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             if (!ReadyForAction(true, false, out reason) || Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Operation was cancelled during corner verification.");
 
-            var measured = await _machine.GetCurrentLocationAsync(5000);
+            var measured = await ReadSettledPositionAsync(token);
             if (!measured.Successful ||
                 !FeederOriginCalibrationMath.SamePosition(measured.Result, corner.MachinePosition, 0.1))
                 return Block("Machine position changed since the centered corner was observed.");
@@ -542,6 +543,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     _autoCenterError = "No fresh stable white corner found. Inspect camera and retry; no jog sent.";
                     return null;
                 }
+                var visionIdle = await WaitForSerialQuietAsync(token);
+                if (!visionIdle.Successful)
+                {
+                    _autoCenterError = visionIdle.ErrorMessage;
+                    return null;
+                }
                 if (!ReadyForAction(true, false, out var reason) ||
                     Current.Status != MachineOperationRunStatus.Running)
                 {
@@ -557,7 +564,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return null;
                 }
 
-                var before = await _machine.GetCurrentLocationAsync(5000);
+                var before = await ReadSettledPositionAsync(token);
                 if (!before.Successful ||
                     !FeederOriginCalibrationMath.SamePosition(before.Result, corner.MachinePosition, 0.1))
                 {
@@ -613,7 +620,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return null;
                 }
 
-                var actual = await _machine.GetCurrentLocationAsync(5000);
+                var actual = await ReadSettledPositionAsync(token);
                 if (!actual.Successful ||
                     !FeederOriginCalibrationMath.SamePosition(actual.Result, expected, 0.5))
                 {
@@ -638,13 +645,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             StatusText = "Rechecking fresh corner centering before saving the feeder offset.";
             Signal();
-            var corner = await AcquireFreshCornerAsync(token);
+            _autoCenterError = null;
+            // The barcode excursion can leave a small positioning residual.
+            // Recenter using the existing bounded routine, never stale proof.
+            var corner = _autoCenterRequested
+                ? await AutoCenterCornerAsync(token)
+                : await AcquireFreshCornerAsync(token);
             if (corner == null)
-                return Block("Corner verification expired. Recenter, then retry Capture & Save.");
+                return Block(_autoCenterError ?? "Corner verification expired. Recenter, then retry Capture & Save.");
             if (!ReadyForAction(true, true, out reason) || Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Machine context changed before origin save.");
 
-            var measured = await _machine.GetCurrentLocationAsync(5000);
+            var measured = await ReadSettledPositionAsync(token);
             if (!measured.Successful ||
                 !FeederOriginCalibrationMath.SamePosition(measured.Result, corner.MachinePosition, 0.1))
                 return Block("Machine moved after camera confirmation; origin offset was not saved.");
@@ -810,7 +822,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Tape-hole camera or machine context changed after the move.");
 
-            var actual = await _machine.GetCurrentLocationAsync(5000);
+            var actual = await ReadSettledPositionAsync(token);
             if (!actual.Successful ||
                 !FeederOriginCalibrationMath.SamePosition(actual.Result, target, 0.5))
                 return Block("The machine did not confirm reaching the calculated tape-hole target.");
@@ -863,7 +875,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Machine context changed during tape-hole verification.");
 
-            var actual = await _machine.GetCurrentLocationAsync(5000);
+            var actual = await ReadSettledPositionAsync(token);
             if (!actual.Successful ||
                 !FeederOriginCalibrationMath.SamePosition(actual.Result, circle.MachinePosition, 0.1))
                 return Block("Machine XY changed after centered tape-hole observation.");
@@ -1014,6 +1026,11 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 !capture.Profile.PerformShapeDetection ||
                 !capture.Profile.FindRectangles)
                 return Block("Pocket inspection requires the active part-in-tape profile with rectangle detection enabled.");
+            var profileIdle = await WaitForSerialQuietAsync(token);
+            if (!profileIdle.Successful)
+                return Block("Pocket profile activation: " + profileIdle.ErrorMessage);
+            if (!PocketContextReady(out var profileReason))
+                return Block(profileReason);
             if (_pocketCameraScale <= 0 || Double.IsNaN(_pocketCameraScale) ||
                 Double.IsInfinity(_pocketCameraScale) || !PocketCameraUnchanged())
                 return Block("Invalid position camera scale/profile.");
@@ -1045,7 +1062,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Machine or camera changed after pocket move.");
 
-            var actual = await _machine.GetCurrentLocationAsync(5000);
+            var actual = await ReadSettledPositionAsync(token);
             if (!actual.Successful ||
                 !FeederOriginCalibrationMath.SamePosition(actual.Result, point, 0.5))
                 return Block("Machine did not confirm pocket arrival.");
@@ -1123,7 +1140,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     if (!idle.Successful || !PocketContextReady(out reason))
                         return Block(reason ?? "Machine did not settle for pocket inspection.");
                     await Task.Delay(500, token);
-                    var before = await _machine.GetCurrentLocationAsync(5000);
+                    var before = await ReadSettledPositionAsync(token);
                     if (!before.Successful || !PocketContextReady(out reason) ||
                         !BoardRigidTransform.InWorkArea(before.Result, area) ||
                         BoardRigidTransform.Distance(before.Result, approach) > PocketCalibrationObservation.MaxCorrectionMm)
@@ -1139,9 +1156,18 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     {
                         token.ThrowIfCancellationRequested();
                         illumination.ThrowIfInvalid();
-                        if (!PocketContextReady(out reason) || Current.Status != MachineOperationRunStatus.Running ||
+                        // Background M114 polling also asserts Busy while its
+                        // serial ACK is pending. Do not classify or move during
+                        // that interval, but do not fail a stationary inspection.
+                        if (!PocketContextReady(out reason, allowSerialActivity: true) ||
+                            Current.Status != MachineOperationRunStatus.Running ||
                             !ReferenceEquals(profile, capture.Profile))
                             return Block(reason ?? "Pocket context changed during inspection.");
+                        if (!SerialChannelQuiet())
+                        {
+                            await Task.Delay(50, token);
+                            continue;
+                        }
                         var frame = capture.LatestPocketCalibration;
                         var now = DateTimeOffset.UtcNow;
                         if (PocketCalibrationObservation.TryTarget(frame, epoch, settled, now,
@@ -1153,7 +1179,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                             {
                                 if (attempt != 0)
                                     return Block("Pocket did not center after one bounded correction.");
-                                var actual = await _machine.GetCurrentLocationAsync(5000);
+                                var actual = await ReadSettledPositionAsync(token);
                                 illumination.ThrowIfInvalid();
                                 if (!actual.Successful || !PocketContextReady(out reason) ||
                                     Current.Status != MachineOperationRunStatus.Running ||
@@ -1177,7 +1203,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                                 decision = tracker.Observe(frame, now, reference.Context, reference.Occupied, reference.Empty);
                                 if (decision == PocketPresenceDecision.Present || decision == PocketPresenceDecision.Empty)
                                 {
-                                    var readback = await _machine.GetCurrentLocationAsync(5000);
+                                    var readback = await ReadSettledPositionAsync(token);
                                     illumination.ThrowIfInvalid();
                                     if (!readback.Successful || !PocketContextReady(out reason) ||
                                         Current.Status != MachineOperationRunStatus.Running ||
@@ -1211,6 +1237,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 illumination.ThrowIfInvalid();
             }
 
+            var finalIdle = await WaitForSerialQuietAsync(token);
+            if (!finalIdle.Successful)
+                return Block("Pocket verification: " + finalIdle.ErrorMessage);
             if (measured == null || !PocketContextReady(out reason) ||
                 Current.Status != MachineOperationRunStatus.Running)
                 return Block(reason ?? "Pocket verification did not complete.");
@@ -1264,9 +1293,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return Result(true);
         }
 
-        private bool PocketContextReady(out string reason)
+        private bool PocketContextReady(out string reason, bool allowSerialActivity = false)
         {
-            if (!ReadyForAction(false, false, out reason))
+            if (!ReadyForAction(false, false, out reason, allowSerialActivity))
                 return false;
             if (_row.CurrentPartIndex != ExpectedCurrentIndex)
                 reason = "Feeder row current-part index changed during pocket check.";
@@ -1314,6 +1343,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return null;
                 }
 
+                var visionIdle = await WaitForSerialQuietAsync(token);
+                if (!visionIdle.Successful)
+                {
+                    _autoCenterError = visionIdle.ErrorMessage;
+                    return null;
+                }
                 if (!ReadyForAction(false, false, out var reason) ||
                     !TapeCameraUnchanged() ||
                     Current.Status != MachineOperationRunStatus.Running)
@@ -1332,7 +1367,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return null;
                 }
 
-                var before = await _machine.GetCurrentLocationAsync(5000);
+                var before = await ReadSettledPositionAsync(token);
                 if (!before.Successful ||
                     !FeederOriginCalibrationMath.SamePosition(
                         before.Result, observed.MachinePosition, 0.1))
@@ -1397,7 +1432,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     return null;
                 }
 
-                var actual = await _machine.GetCurrentLocationAsync(5000);
+                var actual = await ReadSettledPositionAsync(token);
                 if (!actual.Successful ||
                     !FeederOriginCalibrationMath.SamePosition(actual.Result, expected, 0.5))
                 {
@@ -1598,30 +1633,35 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         /// Require two consecutive idle observations before the next action.
         /// This method never sends motion or changes the machine lock.
         /// </summary>
+        private bool SerialChannelQuiet() => FeederCalibrationAutoAdvancePolicy.SerialChannelQuiet(
+            _machine.Connected, _machine.Busy, _machine.ToSendQueueCount,
+            _machine.UnacknowledgedBytesSent);
+
         private async Task<InvokeResult> WaitForSerialQuietAsync(CancellationToken token)
         {
-            var consecutiveQuiet = 0;
-            for (var poll = 0; poll < 40; poll++)
-            {
-                token.ThrowIfCancellationRequested();
-                if (_disposed || !_contextIsCurrent() || !_machine.Connected)
-                    return InvokeResult.FromError("Machine disconnected or calibration selection changed.");
+            var settled = await FeederCalibrationAutoAdvancePolicy.WaitForQuietAsync(
+                () => !_disposed && _contextIsCurrent() && _machine.Connected &&
+                    _machine.Mode == OperatingMode.Manual && _machine.WasMachineHomed &&
+                    _machine.WasMachinOriginCalibrated,
+                SerialChannelQuiet, ct => Task.Delay(75, ct), token);
+            return settled ? InvokeResult.Success : InvokeResult.FromError(
+                $"Machine command channel did not settle or calibration context changed. " +
+                $"Busy={_machine.Busy}, queued={_machine.ToSendQueueCount}, unacknowledged={_machine.UnacknowledgedBytesSent}.");
+        }
 
-                if (FeederCalibrationAutoAdvancePolicy.SerialChannelQuiet(
-                    _machine.Connected, _machine.Busy, _machine.ToSendQueueCount,
-                    _machine.UnacknowledgedBytesSent))
-                {
-                    if (++consecutiveQuiet >= 2)
-                        return InvokeResult.Success;
-                }
-                else
-                    consecutiveQuiet = 0;
-
-                await Task.Delay(75, token);
-            }
-
-            return InvokeResult.FromError(
-                "M400 finished, but the machine command channel did not become idle within three seconds.");
+        // M114 returns its position payload before the trailing serial ACK.
+        // Do not interpret the resulting transient Busy flag as motion failure.
+        private async Task<InvokeResult<Point2D<double>>> ReadSettledPositionAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var before = await WaitForSerialQuietAsync(token);
+            if (!before.Successful)
+                return InvokeResult<Point2D<double>>.FromError(before.ErrorMessage);
+            var position = await _machine.GetCurrentLocationAsync(5000);
+            if (!position.Successful)
+                return position;
+            var after = await WaitForSerialQuietAsync(token);
+            return after.Successful ? position : InvokeResult<Point2D<double>>.FromError(after.ErrorMessage);
         }
 
         private async Task<InvokeResult> WaitForMotionAndSerialIdleAsync(
@@ -1633,7 +1673,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return await WaitForSerialQuietAsync(token);
         }
 
-        private bool ReadyForAction(bool requireProfile, bool saving, out string reason)
+        private bool ReadyForAction(bool requireProfile, bool saving, out string reason, bool allowSerialActivity = false)
         {
             reason = null;
             if (_disposed || !_contextIsCurrent())
@@ -1641,8 +1681,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             else if (!_machine.Connected || _machine.Mode != OperatingMode.Manual ||
                      !_machine.WasMachineHomed || !_machine.WasMachinOriginCalibrated)
                 reason = "A connected, homed, origin-calibrated machine in Manual mode is required.";
-            else if (_machine.Busy)
-                reason = "Machine is busy; complete the previous move first.";
+            else if (!allowSerialActivity && _machine.Busy)
+                reason = $"Machine command channel is busy (queued={_machine.ToSendQueueCount}, unacknowledged={_machine.UnacknowledgedBytesSent}).";
             else if (_feeder.StagingPlate?.Id.ToString() != _plateId ||
                      _feeder.ReferenceHoleRow?.Id.ToString() != _referenceRowId ||
                      _feeder.ReferenceHoleColumn?.Id.ToString() != _referenceColumnId ||

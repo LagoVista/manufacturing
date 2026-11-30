@@ -1,4 +1,7 @@
 using LagoVista.Manufacturing.Models.Operations;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace LagoVista.PickAndPlace.Models
 {
@@ -17,6 +20,25 @@ namespace LagoVista.PickAndPlace.Models
         public static bool SerialChannelQuiet(bool connected,
             bool busy, int toSend, int unacknowledged) =>
             connected && !busy && toSend == 0 && unacknowledged == 0;
+
+        // Require two consecutive idle observations. The position payload,
+        // motion completion and light commands can precede their serial ACK.
+        public static async Task<bool> WaitForQuietAsync(Func<bool> contextValid,
+            Func<bool> quiet, Func<CancellationToken, Task> pause, CancellationToken token)
+        {
+            var consecutive = 0;
+            for (var poll = 0; poll < 40; poll++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!contextValid())
+                    return false;
+                consecutive = quiet() ? consecutive + 1 : 0;
+                if (consecutive >= 2)
+                    return true;
+                await pause(token);
+            }
+            return false;
+        }
 
         public static bool CanAdvance(
             MachineOperationRunStatus status, string activeStepKey,
