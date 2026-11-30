@@ -13,18 +13,18 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         [TestCase("tapeholeblackwhitetray")]
         [TestCase("tapeholeblackblacktray")]
         [TestCase("tapeholeclear")]
-        public void AdditionalProfileIsExplicitlySupported(string key)
+        public void AdditionalProfileUsesDedicatedCirclePipeline(string key)
         {
             Assert.That(CircleAutoThresholdProfiles.IsAdditional(key), Is.True);
-            Assert.That(CircleAutoThresholdProfiles.IsSupported(key), Is.True);
+            Assert.That(CircleAutoThresholdProfiles.UsesDedicatedCirclePipeline(key), Is.True);
         }
 
         [TestCase("knownlocation")]
         [TestCase("brdfiducial")]
-        public void AcceptedProfilesAreNotAdditional(string key)
+        public void AcceptedProfilesUseDedicatedCirclePipelineWithoutAdditionalRules(string key)
         {
             Assert.That(CircleAutoThresholdProfiles.IsAdditional(key), Is.False);
-            Assert.That(CircleAutoThresholdProfiles.IsSupported(key), Is.True);
+            Assert.That(CircleAutoThresholdProfiles.UsesDedicatedCirclePipeline(key), Is.True);
         }
 
         [TestCase("stagingplatehole")]
@@ -40,9 +40,9 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         [TestCase("squarepart")]
         [TestCase("partinspection")]
         [TestCase("partonboard")]
-        public void SpecializedAndUnauditedProfilesRemainExcluded(string key)
+        public void OtherProfilesUseTheGenericThresholdPipeline(string key)
         {
-            Assert.That(CircleAutoThresholdProfiles.IsSupported(key), Is.False);
+            Assert.That(CircleAutoThresholdProfiles.UsesDedicatedCirclePipeline(key), Is.False);
         }
 
         [TestCase(30, 150, true)]
