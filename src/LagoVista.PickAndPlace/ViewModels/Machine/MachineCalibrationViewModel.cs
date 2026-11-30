@@ -9,6 +9,8 @@ using LagoVista.PickAndPlace.Models;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.Vision;
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
+using LagoVista.PickAndPlace.Interfaces;
 using System.Threading.Tasks;
 
 namespace LagoVista.PickAndPlace.ViewModels.Machine
@@ -223,13 +225,34 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
 
         public string ExposureElapsed => _exposureRunClock.Elapsed.TotalSeconds.ToString("F1") + " s";
 
+        private bool _bottomExposurePhase;
+        public bool BottomExposurePhase
+        {
+            get => _bottomExposurePhase;
+            private set
+            {
+                Set(ref _bottomExposurePhase, value);
+                RaisePropertyChanged(nameof(TopExposurePhase));
+                RaisePropertyChanged(nameof(ExposureCapture));
+                RaisePropertyChanged(nameof(ExposureReferenceLabel));
+            }
+        }
+        public bool TopExposurePhase => !BottomExposurePhase;
+        public IImageCaptureService ExposureCapture => BottomExposurePhase
+            ? Machine?.PartInspectionCaptureService : Machine?.PositionImageCaptureService;
+        public string ExposureReferenceLabel => BottomExposurePhase
+            ? "Bottom camera: disk median / upper brightness (no white target)"
+            : "Top camera: dark / white fiducial reference";
+
         private void ResetExposureSteps()
         {
+            BottomExposurePhase = false;
             ExposureSteps.Clear();
             foreach (var name in new[]
             {
                 "Check camera", "Position camera", "Tune exposure",
-                "Verify result", "Save calibration"
+                "Verify result", "Save top calibration", "Position empty nozzle",
+                "Tune disk exposure", "Return to safe height", "Save bottom calibration"
             })
                 ExposureSteps.Add(new ExposureCalibrationStep { Name = name, Status = "Pending" });
             _exposureCurrentStep = -1;
@@ -387,9 +410,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                     " with actual dark/white image measurements.";
                 step.Duration = (_exposureRunClock.Elapsed - _exposureStepStarted)
                     .TotalSeconds.ToString("F1") + " s";
-                ExposureCalibrationStatus = "Exposure calibrated and saved: " +
-                    camera.Exposure.ToString("F1") + ".";
-                machine.AddStatusMessage(StatusMessageTypes.Info, ExposureCalibrationStatus);
+                await RunBottomExposurePhaseAsync(machine);
             }
             catch (Exception ex)
             {
@@ -409,6 +430,137 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                 _exposureRunClock.Stop();
                 RaisePropertyChanged(nameof(ExposureElapsed));
                 ExposureCalibrationRunning = false;
+            }
+        }
+
+        private async Task RunBottomExposurePhaseAsync(IMachine machine)
+        {
+            BottomExposurePhase = true;
+            StartExposureStep(5, "Checking empty nozzle and bottom camera route.");
+            var capture = machine.PartInspectionCaptureService;
+            var camera = machine.Settings.Cameras.FirstOrDefault(c => c.CameraType?.Value == CameraTypes.PartInspection);
+            var head = machine.Settings.ToolHeads.Where(h => h.CurrentNozzle != null)
+                .OrderBy(h => h.HeadIndex).FirstOrDefault();
+            bool Ready() => ReferenceEquals(machine, Machine) && machine.Connected && machine.WasMachineHomed &&
+                machine.Mode == OperatingMode.Manual && !machine.Busy && !machine.IsLocating &&
+                !machine.LeftVacuumPump && !machine.RightVacuumPump &&
+                ReferenceEquals(capture?.Camera, camera);
+            async Task Idle()
+            {
+                var result = await machine.SpinUntilIdleAsync(10000);
+                if (!result.Successful || !Ready())
+                    throw new InvalidOperationException("Bottom-camera motion did not settle or machine readiness changed: " + result.ErrorMessage);
+            }
+            if (camera == null || capture == null || head == null || !Ready() ||
+                machine.Settings.FirmwareType != FirmwareTypes.LumenPnP_V4_Marlin)
+                throw new InvalidOperationException("Bottom exposure requires an idle homed LumenPnP Marlin machine, installed empty nozzle and active bottom camera.");
+            if (!NozzleInspectionPickHeight.TryResolveCommonZ(head.HeadIndex, head.PickHeight,
+                    machine.Settings.SafMoveHeight, out var inspectionZ, out var heightError))
+                throw new InvalidOperationException(heightError);
+            if (head.PickHeight <= 0)
+                throw new InvalidOperationException("Configure the selected head pick height before bottom exposure.");
+            machine.SetVisionProfile(CameraTypes.PartInspection, VisionProfile.VisionProfile_PartInspection);
+            var profile = camera.CurrentVisionProfile;
+            if (profile?.Key != VisionProfile.VisionProfile_PartInspection || camera.ProfileSource != VisionProfileSource.Camera)
+                throw new InvalidOperationException("Standard bottom-camera Part Inspection profile unavailable.");
+            var ready = await capture.EnsureCaptureReadyAsync();
+            if (!ready.Successful || !Ready())
+                throw new InvalidOperationException("Bottom camera not ready: " + ready.ErrorMessage);
+            var location = await machine.GetCurrentLocationAsync(5000);
+            if (!location.Successful || location.Result == null)
+                throw new InvalidOperationException("Could not read controller XY.");
+            if (!NozzleRunoutMotionPreflight.TryValidate(location.Result, head.Offset, true,
+                    camera.AbsolutePosition, machine.Settings.WorkAreaSize, out var routeError,
+                    machine.CurrentMachineToolHead?.Offset))
+                throw new InvalidOperationException(routeError);
+            machine.SendSafeMoveHeight();
+            await Idle();
+            var atSafe = await machine.GetCurrentLocationAsync(5000);
+            if (!atSafe.Successful || !double.IsFinite(machine.ToolCommonZ) ||
+                Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
+                throw new InvalidOperationException("Safe height was not verified.");
+            if (machine.CurrentMachineToolHead != null)
+            {
+                await machine.MoveToCameraAsync();
+                await Idle();
+                var after = await machine.GetCurrentLocationAsync(5000);
+                if (machine.CurrentMachineToolHead != null || !after.Successful ||
+                    !FeederOriginCalibrationMath.SamePosition(after.Result, location.Result, 0.5))
+                    throw new InvalidOperationException("Camera coordinate reset did not preserve XY.");
+            }
+            machine.GotoPoint(camera.AbsolutePosition);
+            await Idle();
+            var atCamera = await machine.GetCurrentLocationAsync(5000);
+            if (!atCamera.Successful || !FeederOriginCalibrationMath.SamePosition(atCamera.Result, camera.AbsolutePosition, 0.5))
+                throw new InvalidOperationException("Bottom camera XY was not verified.");
+            await machine.MoveToToolHeadAsync(head);
+            await Idle();
+            var atHead = await machine.GetCurrentLocationAsync(5000);
+            if (!atHead.Successful || !ReferenceEquals(machine.CurrentMachineToolHead, head) ||
+                !FeederOriginCalibrationMath.SamePosition(atHead.Result, camera.AbsolutePosition, 0.5) ||
+                !double.IsFinite(machine.ToolCommonZ) ||
+                Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
+                throw new InvalidOperationException("Nozzle XY or safe Z could not be verified before descent.");
+            machine.SendCommand(string.Format(System.Globalization.CultureInfo.InvariantCulture, "G0 Z{0:0.###} F5000", inspectionZ));
+            await Idle();
+            var atInspection = await machine.GetCurrentLocationAsync(5000);
+            var headZ = head.HeadIndex == 1 ? machine.LeftToolHeadZ : machine.RightToolHeadZ;
+            if (!atInspection.Successful || !FeederOriginCalibrationMath.SamePosition(atInspection.Result, camera.AbsolutePosition, 0.5) ||
+                !double.IsFinite(machine.ToolCommonZ) || !double.IsFinite(headZ) ||
+                Math.Abs(machine.ToolCommonZ - inspectionZ) > 0.20 || Math.Abs(headZ - head.PickHeight) > 0.20)
+                throw new InvalidOperationException("Inspection pick height not verified. Review machine position.");
+            var previousExposure = camera.Exposure;
+            var previousOverride = profile.Exposure;
+            var saved = false;
+            try
+            {
+                StartExposureStep(6, "Sampling disk brightness inside a conservative annulus.");
+                var tune = await capture.AutoTuneExposureAsync();
+                var qualified = tune.Successful && capture.ExposureTuneProgress?.Usable == true &&
+                    ReferenceEquals(camera.CurrentVisionProfile, profile);
+                StartExposureStep(7, "Returning nozzle to safe height and camera navigation.");
+                if (!Ready() || !ReferenceEquals(machine.CurrentMachineToolHead, head))
+                    throw new InvalidOperationException("Machine state changed during exposure tuning. Review nozzle position.");
+                machine.SendSafeMoveHeight();
+                await Idle();
+                var safe = await machine.GetCurrentLocationAsync(5000);
+                if (!safe.Successful || !double.IsFinite(machine.ToolCommonZ) ||
+                    Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
+                    throw new InvalidOperationException("Nozzle safe height not verified.");
+                if (!NozzleRunoutMotionPreflight.TryValidateCameraReturn(safe.Result, head.Offset,
+                        machine.Settings.WorkAreaSize, out var returnError))
+                    throw new InvalidOperationException(returnError);
+                await machine.MoveToCameraAsync();
+                await Idle();
+                var returned = await machine.GetCurrentLocationAsync(5000);
+                if (!returned.Successful || machine.CurrentMachineToolHead != null ||
+                    !FeederOriginCalibrationMath.SamePosition(returned.Result, safe.Result, 0.5) ||
+                    !double.IsFinite(machine.ToolCommonZ) ||
+                    Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
+                    throw new InvalidOperationException("Camera navigation return not verified.");
+                if (!qualified)
+                {
+                    ExposureSteps[6].Status = "Failed";
+                    ExposureSteps[6].Detail = tune.ErrorMessage ?? "Disk brightness was not qualified.";
+                    throw new InvalidOperationException("Bottom exposure not qualified: " + tune.ErrorMessage);
+                }
+                StartExposureStep(8, "Saving verified bottom-camera baseline.");
+                profile.Exposure = null;
+                var persist = await MachineRepo.SaveCurrentMachineAsync();
+                if (!persist.Successful) throw new InvalidOperationException(persist.ErrorMessage);
+                saved = true;
+                ExposureSteps[8].Status = "Passed";
+                ExposureSteps[8].Detail = $"Saved bottom exposure {camera.Exposure:F1}; Part Inspection inherits.";
+                ExposureSteps[8].Duration = (_exposureRunClock.Elapsed - _exposureStepStarted).TotalSeconds.ToString("F1") + " s";
+                ExposureCalibrationStatus = $"Both camera exposures calibrated and saved: top {SelectedMachineCamera.Exposure:F1}, bottom {camera.Exposure:F1}.";
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    camera.Exposure = previousExposure;
+                    profile.Exposure = previousOverride;
+                }
             }
         }
 

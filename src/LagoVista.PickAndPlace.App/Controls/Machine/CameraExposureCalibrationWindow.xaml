@@ -47,16 +47,16 @@
                     <TextBlock Text="Exposure Calibration" FontSize="25"
                                FontWeight="SemiBold" Margin="0,3,0,3"/>
                     <TextBlock Foreground="#B4C5D9" FontSize="12">
-                        <Run Text="Camera: "/><Run Text="{Binding SelectedMachineCamera.Name, Mode=OneWay}"/>
-                        <Run Text="   ·   Algorithm: Dark / white contrast auto-tune"/>
+                        <Run Text="Camera: "/><Run Text="{Binding ExposureCapture.Camera.Name, Mode=OneWay}"/>
+                        <Run Text="   ·   "/><Run Text="{Binding ExposureReferenceLabel, Mode=OneWay}"/>
                     </TextBlock>
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <TextBlock Text="CURRENT CAMERA BASELINE" Foreground="#9AACBF"
                                FontSize="10" HorizontalAlignment="Right"/>
-                    <TextBlock Text="{Binding SelectedMachineCamera.Exposure, StringFormat='{}{0:F1}'}"
+                    <TextBlock Text="{Binding ExposureCapture.Camera.Exposure, StringFormat='{}{0:F1}'}"
                                FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Right"/>
-                    <TextBlock Text="Profile: macfiducial (inherits on success)"
+                    <TextBlock Text="Active standard profile inherits on success"
                                FontSize="11" Foreground="#AABCD0" HorizontalAlignment="Right"/>
                 </StackPanel>
             </Grid>
@@ -78,16 +78,16 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <cal:CalibrationVideoSurface
-                        FrameSource="{Binding Machine.PositionImageCaptureService.CaptureImage}"
-                        ShowExposureReference="True"
-                        Caption="LIVE POSITION CAMERA · blue: sampling region / center"/>
+                        FrameSource="{Binding ExposureCapture.CaptureImage}"
+                        ShowExposureReference="{Binding TopExposurePhase}"
+                        Caption="{Binding ExposureReferenceLabel}"/>
                     <Border Grid.Row="1" Background="#263747" Padding="9,7">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Dark / white measurements use the annulus on the video"
+                            <TextBlock Text="{Binding ExposureReferenceLabel}"
                                        Foreground="#C2D3E3" FontSize="12" TextWrapping="Wrap"/>
                             <TextBlock Grid.Column="1" Text="{Binding ExposureElapsed}"
                                        FontFamily="Consolas" Foreground="#8CC9F6"
@@ -112,41 +112,42 @@
                                Foreground="#91BEE0" FontWeight="Bold" Margin="0,0,0,9"/>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                         <TextBlock Text="Candidate exposure: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.CandidateExposure, StringFormat='{}{0:F1}'}"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.CandidateExposure, StringFormat='{}{0:F1}'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                        <TextBlock Text="Dark level: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.DarkLevel, StringFormat='{}{0:F1}'}"/>
+                        <TextBlock Text="Dark / disk median: " Width="175"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.DarkLevel, StringFormat='{}{0:F1}'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                        <TextBlock Text="White level: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.WhiteLevel, StringFormat='{}{0:F1}'}"/>
+                        <TextBlock Text="White / disk upper: " Width="175"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.WhiteLevel, StringFormat='{}{0:F1}'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                        <TextBlock Text="Contrast: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.Contrast, StringFormat='{}{0:F1}'}"/>
+                        <TextBlock Text="Level difference: " Width="175"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.Contrast, StringFormat='{}{0:F1}'}"/>
                     </StackPanel>
-                    <TextBlock Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.Decision}"
+                    <TextBlock Text="{Binding ExposureCapture.ExposureTuneProgress.Decision}"
                                Foreground="#97DCBC" FontSize="12"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1">
                     <TextBlock Text="SAMPLE QUALITY / READ-ONLY TARGETS" FontSize="11"
                                Foreground="#91BEE0" FontWeight="Bold" Margin="0,0,0,9"/>
-                    <TextBlock Text="Dark preferred: 56–72 · White preferred: 225–248"
+                    <TextBlock Text="Top: dark 56–72, white 225–248. Bottom: median 40–85, upper ≤130 (initial targets)."
+                               TextWrapping="Wrap"
                                Foreground="#CFDBE8" Margin="0,0,0,6"/>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                         <TextBlock Text="Dark temporal range: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.DarkRange, StringFormat='{}{0:F1}'}"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.DarkRange, StringFormat='{}{0:F1}'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                         <TextBlock Text="White temporal range: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.WhiteRange, StringFormat='{}{0:F1}'}"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.WhiteRange, StringFormat='{}{0:F1}'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                         <TextBlock Text="Iteration / frames: " Width="175"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.Iteration}"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.Iteration}"/>
                         <TextBlock Text=" / " Foreground="#C5D4E4"/>
-                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding Machine.PositionImageCaptureService.ExposureTuneProgress.SampleFrames}"/>
+                        <TextBlock Style="{StaticResource DataValue}" Text="{Binding ExposureCapture.ExposureTuneProgress.SampleFrames}"/>
                     </StackPanel>
                     <TextBlock Text="Exposure algorithm is fixed; these values are measurements, not tunable Hough/contour controls."
                                TextWrapping="Wrap" FontSize="11" Foreground="#9AACBF"/>

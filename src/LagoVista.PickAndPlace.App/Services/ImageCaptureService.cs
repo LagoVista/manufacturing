@@ -1076,6 +1076,76 @@ namespace LagoVista.PickAndPlace.App.Services
             }
         }
 
+        // The empty nozzle disk is a dark reference, not a black/white target.
+        // Reuse capture-owned sampling and do not change other profile settings.
+        private async Task<InvokeResult> RunDiskAutoTuneExposureAsync()
+        {
+            var camera = Camera;
+            var profile = Profile;
+            var machine = Machine;
+            var device = _capture;
+            var head = machine?.CurrentMachineToolHead;
+            var previous = camera.Exposure;
+            var initial = camera.EffectiveExposure;
+            var success = false;
+            ExposureTuneProgress = null;
+            bool Valid() => _running && ReferenceEquals(device, _capture) &&
+                ReferenceEquals(camera, Camera) && ReferenceEquals(profile, Profile) &&
+                ReferenceEquals(machine, Machine) && machine?.Connected == true &&
+                machine.WasMachineHomed && !machine.Busy && !machine.IsLocating &&
+                head != null && ReferenceEquals(head, machine.CurrentMachineToolHead) &&
+                !machine.LeftVacuumPump && !machine.RightVacuumPump &&
+                profile?.Key == VisionProfile.VisionProfile_PartInspection &&
+                camera.ProfileSource == VisionProfileSource.Camera;
+            try
+            {
+                if (!Valid()) return InvokeResult.FromError("Bottom-camera disk tuning requires an idle empty nozzle and standard Part Inspection profile.");
+                var candidate = Math.Round(initial >= -10 && initial <= -1 ? initial : -8.8, 1);
+                var step = 0.5;
+                var direction = 0;
+                for (int i = 0; i < 16; i++)
+                {
+                    if (!Valid()) return InvokeResult.FromError("Bottom-camera tuning context changed.");
+                    var sample = await MeasureReferenceTargetAsync(candidate, true);
+                    if (!Valid()) return InvokeResult.FromError("Bottom-camera tuning context changed during sampling.");
+                    var usable = CameraExposureQuality.IsDiskUsable(sample.Dark, sample.White, sample.DarkRange, sample.WhiteRange);
+                    ExposureTuneProgress = new CameraExposureTuneProgress
+                    {
+                        ObservedAtUtc = DateTimeOffset.UtcNow, Iteration = i + 1,
+                        SampleFrames = AutoTuneSampleFrames, CandidateExposure = candidate,
+                        DarkLevel = sample.Dark, WhiteLevel = sample.White,
+                        DarkRange = sample.DarkRange, WhiteRange = sample.WhiteRange,
+                        Preferred = usable, Usable = usable,
+                        Decision = usable ? "Stable disk background" : "Searching for stable disk brightness"
+                    };
+                    if (usable)
+                    {
+                        camera.Exposure = candidate;
+                        success = true;
+                        return InvokeResult.Success;
+                    }
+                    var nextDirection = sample.Dark > CameraExposureQuality.DiskMaximum || sample.White > 130 ? -1 :
+                        sample.Dark < CameraExposureQuality.DiskMinimum ? 1 : 0;
+                    if (nextDirection == 0) break; // spatial/temporal quality failed, not just exposure
+                    if (direction != 0 && direction != nextDirection) step = Math.Max(0.1, step / 2);
+                    direction = nextDirection;
+                    var next = Math.Round(Math.Max(-10, Math.Min(10, candidate + direction * step)), 1);
+                    if (next == candidate) break;
+                    candidate = next;
+                }
+                return InvokeResult.FromError("No stable disk brightness found. Check framing, illumination and disk surface.");
+            }
+            finally
+            {
+                if (!success && ReferenceEquals(camera, Camera) && ReferenceEquals(device, _capture))
+                {
+                    camera.Exposure = previous;
+                    device.Set(Emgu.CV.CvEnum.CapProp.Exposure, initial);
+                    _lastExposure = initial;
+                }
+            }
+        }
+
         private async Task<InvokeResult> RunAutoTuneExposureAsync(TopCameraIllumination.Acquisition illumination)
         {
             var originalExposure = Camera.Exposure;
@@ -1190,7 +1260,7 @@ namespace LagoVista.PickAndPlace.App.Services
             _lastExposure = exposure;
         }
 
-        private async Task<(double Dark, double White, double DarkRange, double WhiteRange)> MeasureReferenceTargetAsync(double exposure)
+        private async Task<(double Dark, double White, double DarkRange, double WhiteRange)> MeasureReferenceTargetAsync(double exposure, bool disk = false)
         {
             _capture.Set(Emgu.CV.CvEnum.CapProp.Exposure, exposure);
             _lastExposure = exposure;
@@ -1232,7 +1302,7 @@ namespace LagoVista.PickAndPlace.App.Services
                             if (idx == 0)
                                 CaptureImage = Emgu.CV.WPF.BitmapSourceConvert.ToBitmapSource(cropped.ToUMat());
 
-                            var levels = MeasureReferenceLevels(gray);
+                            var levels = MeasureReferenceLevels(gray, disk);
                             darkSamples.Add(levels.Dark);
                             whiteSamples.Add(levels.White);
                         }
@@ -1252,7 +1322,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 whiteSamples.Max() - whiteSamples.Min());
         }
 
-        private static (double Dark, double White) MeasureReferenceLevels(Image<Gray, byte> image)
+        private static (double Dark, double White) MeasureReferenceLevels(Image<Gray, byte> image, bool disk = false)
         {
             // The Machine Fiducial is a centered circular target with a dark field,
             // bright ring/cross, and metal center. Restrict sampling to an annulus inside
@@ -1263,8 +1333,8 @@ namespace LagoVista.PickAndPlace.App.Services
             var centerX = image.Width / 2.0;
             var centerY = image.Height / 2.0;
             var radiusScale = Math.Min(image.Width, image.Height);
-            var innerRadius = radiusScale * 0.15;
-            var outerRadius = radiusScale * 0.35;
+            var innerRadius = radiusScale * (disk ? CameraExposureQuality.DiskInnerFraction : 0.15);
+            var outerRadius = radiusScale * (disk ? CameraExposureQuality.DiskOuterFraction : 0.35);
             var innerRadiusSquared = innerRadius * innerRadius;
             var outerRadiusSquared = outerRadius * outerRadius;
 
@@ -1288,7 +1358,7 @@ namespace LagoVista.PickAndPlace.App.Services
 
             samples.Sort();
             return (
-                Percentile(samples, 0.20),
+                Percentile(samples, disk ? 0.50 : 0.20),
                 Percentile(samples, 0.95));
         }
 
@@ -1386,7 +1456,9 @@ namespace LagoVista.PickAndPlace.App.Services
                         var originalExposure = Camera?.Exposure ?? 0;
                         try
                         {
-                            completion?.TrySetResult(await RunAutoTuneExposureAsync(_exposureIllumination));
+                            completion?.TrySetResult(CameraType == CameraTypes.PartInspection
+                                ? await RunDiskAutoTuneExposureAsync()
+                                : await RunAutoTuneExposureAsync(_exposureIllumination));
                         }
                         catch (Exception ex)
                         {
