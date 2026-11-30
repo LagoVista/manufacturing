@@ -761,7 +761,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                     DrawPocketLabel(display, size, status, 1, new MCvScalar(0,255,255));
                                     if (best != null)
                                     {
-                                        var color = best.Stabilized ? System.Drawing.Color.Lime : System.Drawing.Color.Yellow;
+                                        var color = best.Stabilized && !best.IsHeldPreview ? System.Drawing.Color.Lime : System.Drawing.Color.Yellow;
                                         _imageHelper.DrawRect(new MVImage<IInputOutputArray>(display), profile.ZoomLevel, best, color);
                                         var offset = best.OffsetPixels;
                                         var scale = camera.EffectivePixelsPerMM;
@@ -770,7 +770,7 @@ namespace LagoVista.PickAndPlace.App.Services
                                             DrawPocketLabel(display, size,
                                                 $"IMAGE DX {offset.X/scale:+0.000;-0.000;0.000} DY {offset.Y/scale:+0.000;-0.000;0.000} mm", 2, new MCvScalar(0,255,255));
                                             DrawPocketLabel(display, size,
-                                                $"AXIS {best.Angle:F1} deg (not polarity) | {(best.Stabilized ? "STABLE" : "ACQUIRING")}", 3, new MCvScalar(0,255,255));
+                                                $"AXIS {best.Angle:F1} deg (not polarity) | {(best.IsHeldPreview ? "LAST GOOD" : best.Stabilized ? "STABLE" : "ACQUIRING")}", 3, new MCvScalar(0,255,255));
                                         }
                                     }
                                     return display.Clone();
@@ -856,6 +856,20 @@ namespace LagoVista.PickAndPlace.App.Services
                 }
                 Debug.WriteLine(ex.Message);
                 Debug.WriteLine(ex.StackTrace);
+                // Keep the held-part workbench live on a failed processing
+                // frame instead of flashing the generic error placeholder.
+                if (camera?.CameraType?.Value == CameraTypes.PartInspection &&
+                    componentExpectation != null && !componentExpectation.IsPocket)
+                {
+                    if (_machineRepo.CurrentMachine?.Busy != false)
+                        _rectangleDetector.Reset();
+                    else
+                        _rectangleDetector.ReportHeldPartFrameMiss(componentExpectation, "FRAME PROCESSING ERROR");
+                    var fallback = source.Image.Clone();
+                    DrawPocketLabel(fallback, size,
+                        _rectangleDetector.LatestComponentDiagnostic ?? "FRAME PROCESSING ERROR", 0, new MCvScalar(0,255,255));
+                    return fallback;
+                }
                 /*NOP, sometimes OpenCV acts a little funny. */
                 return null;
             }

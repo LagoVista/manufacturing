@@ -42,6 +42,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
         private RectangleThresholdRange _lastPocketRange;
         private RectangleThresholdSample _pocketTrackAnchor;
         private long _nextPocketSweepTicks;
+        private readonly HeldPartTrackGrace _heldPartGrace = new HeldPartTrackGrace();
         public string LatestComponentDiagnostic { get; private set; }
 
         public void FindRectangles(IMVImage<IInputOutputArray> input, MachineCamera camera, System.Drawing.Size size, ComponentRectangleExpectation componentExpectation = null)
@@ -362,10 +363,13 @@ namespace LagoVista.PickAndPlace.App.MachineVision
         private void PublishComponentRectangle(RotatedRect? candidate, MachineCamera camera,
             System.Drawing.Size size, ComponentRectangleExpectation expectation, string diagnostic)
         {
+            var heldPart = !expectation.IsPocket && camera.CameraType?.Value == CameraTypes.PartInspection;
             if (!candidate.HasValue)
             {
+                if (heldPart && TryHoldPart(diagnostic)) return;
                 FoundRectangles.Clear();
                 _pocketTrackAnchor = null;
+                _heldPartGrace.Reset();
                 LatestComponentDiagnostic = diagnostic;
                 return;
             }
@@ -377,9 +381,14 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             // One sample per real frame, anchored to the first observation so
             // gradual drift cannot accumulate into a falsely stable pocket.
             var sample = ToSample(0,chosen,scale,size);
-            if (previous == null || previous.Iteration != _iteration-1 ||
-                _pocketTrackAnchor == null ||
-                !sample.IsConsistentWith(_pocketTrackAnchor,!expectation.IsPocket))
+            var consistent = _pocketTrackAnchor != null &&
+                sample.IsConsistentWith(_pocketTrackAnchor,!expectation.IsPocket);
+            var now = Environment.TickCount64;
+            // A stable held part can survive one or two rejected frames, but
+            // never change its anchor or average with those rejected samples.
+            if (heldPart && previous != null && !consistent && TryHoldPart("OUTLIER")) return;
+            if (previous == null || !consistent ||
+                (heldPart ? !_heldPartGrace.CanContinue(now) : previous.Iteration != _iteration-1))
             {
                 FoundRectangles.Clear();
                 previous = new MVLocatedRectangle(camera.CameraType.Value,center,scale,profile.ErrorToleranceMM,profile.StabilizationCount);
@@ -387,10 +396,32 @@ namespace LagoVista.PickAndPlace.App.MachineVision
                 _pocketTrackAnchor = sample;
             }
             previous.Iteration = _iteration;
+            previous.IsHeldPreview = false;
+            if (heldPart) _heldPartGrace.Accepted(now);
             // The tuning tool draws the raw rectangle; the live track averages
             // samples. Align equivalent axis encodings before temporal averaging.
             previous.Add(MVLocatedRectangle.AlignLongAxis(chosen, _pocketTrackAnchor.Angle));
-            LatestComponentDiagnostic = $"{expectation.TargetLabel} {Math.Max(chosen.Size.Width,chosen.Size.Height)/scale:F2} x {Math.Min(chosen.Size.Width,chosen.Size.Height)/scale:F2} / {(previous.Stabilized ? "STABLE" : "ACQUIRING")} N={previous.FoundCount}";
+            var measured = heldPart ? previous.RotatedRect.Size : chosen.Size;
+            LatestComponentDiagnostic = $"{expectation.TargetLabel} {Math.Max(measured.Width,measured.Height)/scale:F2} x {Math.Min(measured.Width,measured.Height)/scale:F2} / {(previous.Stabilized ? "STABLE" : "ACQUIRING")} N={previous.FoundCount}";
+        }
+
+        private bool TryHoldPart(string reason)
+        {
+            var previous = FoundRectangles.FirstOrDefault();
+            if (!_heldPartGrace.TryHold(previous?.Stabilized == true, Environment.TickCount64)) return false;
+            previous.IsHeldPreview = true;
+            LatestComponentDiagnostic = $"HOLD {_heldPartGrace.Misses}/{HeldPartTrackGrace.MaximumMisses} N={previous.FoundCount} / {reason}";
+            return true;
+        }
+
+        public void ReportHeldPartFrameMiss(ComponentRectangleExpectation expectation, string reason)
+        {
+            if (expectation == null || expectation.IsPocket ||
+                !ReferenceEquals(_activeExpectation, expectation) || !TryHoldPart(reason))
+            {
+                Reset();
+                LatestComponentDiagnostic = reason;
+            }
         }
 
         public ObservableCollection<MVLocatedRectangle> FoundRectangles { get => _foundRectangles; }
@@ -403,6 +434,7 @@ namespace LagoVista.PickAndPlace.App.MachineVision
             _lastPocketThreshold = null;
             _lastPocketRange = null;
             _pocketTrackAnchor = null;
+            _heldPartGrace.Reset();
             _nextPocketSweepTicks = 0;
         }
     }

@@ -163,6 +163,9 @@ namespace LagoVista.PickAndPlace.Models
              get => $"{OffsetMM.X:0.00}x{OffsetMM.Y:0.00}xmm ({SizeMM.X:0.0}x{SizeMM.Y:0.0})mm {Angle:000.00}° ";
         }
 
+        // Display-only: last accepted geometry retained through a brief dropout.
+        public bool IsHeldPreview { get; set; }
+
         public int Iteration { get; set; }
 
         public void Reset()

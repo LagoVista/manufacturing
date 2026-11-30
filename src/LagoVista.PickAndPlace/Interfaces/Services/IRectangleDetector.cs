@@ -17,6 +17,7 @@ namespace LagoVista.PickAndPlace.Interfaces.Services
         double FindAutoPocket(IMVImage<T> grayscale, MachineCamera camera, System.Drawing.Size size,
             ComponentRectangleExpectation expectation, double otsu);
         string LatestComponentDiagnostic { get; }
+        void ReportHeldPartFrameMiss(ComponentRectangleExpectation expectation, string reason);
         ObservableCollection<MVLocatedRectangle> FoundRectangles { get; }
         void Reset();
 
