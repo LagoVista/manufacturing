@@ -1274,7 +1274,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         decision = await TapePocketPresence.ConfirmUnknownAtPocketAsync(opticallyCentered,
                             PocketPresenceDecision.Ambiguous,
                             $"Strip feeder {_feeder.Name}, row {_row.RowIndex}, pocket {_pocketIndex}\n{opticalStatus}",
-                            token, allowManualPocketIdentification: true);
+                            token, allowManualPocketIdentification: true, expectEmpty: previous);
                         if (decision == PocketPresenceDecision.OperatorAborted)
                             return Block("Operator aborted pocket inspection. No further motion; saved index unchanged.");
                         if (decision != PocketPresenceDecision.Present && decision != PocketPresenceDecision.Empty)

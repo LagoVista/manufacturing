@@ -235,3 +235,7 @@ The strip index search now offers the existing shared three-choice prompt if opt
 ### Selected row workbench
 
 The wider row list exposes loaded count/current index and an explicit Save row parameters action. Row actions also save changed parameters first. Saved capacity is retained across selection/navigation rather than recalculated from nominal length. Calibrate row reuses the installed-tape phase for the selected row only, assuming the feeder is already mounted and its origin calibrated; Inspect current part runs only the shared current-pocket search and saves a newly found index. Full feeder calibration still verifies barcode and origin and all rows. No picking. Modeless progress uses the existing runner and history; operator and Windows acceptance pending.
+
+### Previous-pocket confirmation wording
+
+The previous-pocket check explicitly asks whether the previous pocket is empty. Yes - Empty completes the check without advancing; No - Occupied stops calibration with an index mismatch; Cancel stops without further motion. The current-part search retains Yes / No - Advance / No - Abort. Both use the same underlying occupancy decisions and automatic vision classifier.

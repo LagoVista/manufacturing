@@ -21,7 +21,7 @@ namespace LagoVista.PickAndPlace.App.Services
 {
     public class PopupService : IPopupServices, LagoVista.PickAndPlace.Models.IPocketOperatorConfirmation
     {
-        public async Task<LagoVista.PickAndPlace.Models.PocketOperatorChoice> ConfirmPocketAsync(string location)
+        public async Task<LagoVista.PickAndPlace.Models.PocketOperatorChoice> ConfirmPocketAsync(string location, bool expectEmpty)
         {
             // Run on the UI dispatcher, owned by the active calibration
             // window. Closing the dialog or pressing Escape is an abort.
@@ -63,7 +63,9 @@ namespace LagoVista.PickAndPlace.App.Services
                 var body = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
                 body.Children.Add(new System.Windows.Controls.TextBlock
                 {
-                    Text = location + "\n\nCan you identify the intended pocket? Is a component present?\nYes = visible occupied pocket. No - Advance = visible empty pocket.\nIf you cannot identify the pocket, choose No - Abort.",
+                    Text = location + (expectEmpty
+                        ? "\n\nIs the previous pocket empty?\nYes - Empty completes the check. No - Occupied stops calibration.\nIf you cannot identify the pocket, choose Cancel."
+                        : "\n\nCan you identify the intended pocket? Is a component present?\nYes = visible occupied pocket. No - Advance = visible empty pocket.\nIf you cannot identify the pocket, choose No - Abort."),
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 18),
                     FontSize = 15
@@ -86,9 +88,18 @@ namespace LagoVista.PickAndPlace.App.Services
                     button.Click += (_, __) => { choice = value; dialog.DialogResult = !cancel; };
                     buttons.Children.Add(button);
                 }
-                Add("Yes", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Present);
-                Add("No - Advance", LagoVista.PickAndPlace.Models.PocketOperatorChoice.EmptyAdvance);
-                Add("No - Abort", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort, true);
+                if (expectEmpty)
+                {
+                    Add("Yes - Empty", LagoVista.PickAndPlace.Models.PocketOperatorChoice.EmptyAdvance);
+                    Add("No - Occupied", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Present);
+                    Add("Cancel", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort, true);
+                }
+                else
+                {
+                    Add("Yes", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Present);
+                    Add("No - Advance", LagoVista.PickAndPlace.Models.PocketOperatorChoice.EmptyAdvance);
+                    Add("No - Abort", LagoVista.PickAndPlace.Models.PocketOperatorChoice.Abort, true);
+                }
                 body.Children.Add(buttons);
                 dialog.Content = body;
                 dialog.Loaded += (_, __) => dialog.Activate();

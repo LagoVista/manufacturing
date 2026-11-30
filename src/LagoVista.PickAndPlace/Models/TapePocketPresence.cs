@@ -20,7 +20,7 @@ namespace LagoVista.PickAndPlace.Models
     // must never silently fall back to a two-button dialog.
     public interface IPocketOperatorConfirmation
     {
-        Task<PocketOperatorChoice> ConfirmPocketAsync(string location);
+        Task<PocketOperatorChoice> ConfirmPocketAsync(string location, bool expectEmpty);
     }
 
     // Appearance only. A matching pocket contour is never presence evidence.
@@ -133,13 +133,13 @@ namespace LagoVista.PickAndPlace.Models
 
         public static Task<PocketPresenceDecision> ConfirmUnknownAtPocketAsync(
             bool geometryVerified, PocketPresenceDecision decision, string location, CancellationToken token,
-            bool allowManualPocketIdentification = false)
+            bool allowManualPocketIdentification = false, bool expectEmpty = false)
             => ResolveUnknownAsync(geometryVerified, decision, async () =>
             {
                 if (!SLWIOC.TryResolve(typeof(IPopupServices), out var service) ||
                     !(service is IPocketOperatorConfirmation popup))
                     return PocketOperatorChoice.Abort;
-                return await popup.ConfirmPocketAsync(location);
+                return await popup.ConfirmPocketAsync(location, expectEmpty);
             }, token, allowManualPocketIdentification);
 
         public static PocketPresenceDecision Evaluate(double[] sample,double[] occupied,double[] empty)
