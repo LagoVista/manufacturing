@@ -32,6 +32,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private bool _manualBusy;
         private int _manualPocketIndex = 1;
         private double _manualAngle;
+        private double? _settledManualAngle;
+        private double _manualTargetDirection;
+        public double ManualTargetDirection { get => _manualTargetDirection; set => Set(ref _manualTargetDirection, value); }
+        private string _manualCorrectionStatus = "Rotate to a known angle, then correct image direction.";
+        public string ManualCorrectionStatus { get => _manualCorrectionStatus; private set => Set(ref _manualCorrectionStatus, value); }
+        public RelayCommand ManualCorrectDirectionCommand { get; private set; }
+        private bool CanCorrectDirection() => CanUseHeldPart() && _pickStates == PickStates.Inspecting &&
+            _settledManualAngle.HasValue && AsymmetricPinPattern.PinCountForPackage(_manualPickup.Package.Key) > 0;
         private string _manualStatus = "Ready for an explicit pickup. No feeder advance.";
         private string _manualVacuum = "Not checked";
         private bool _manualInspectionCameraActive;
@@ -88,6 +96,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             ManualCheckPresentCommand = CreatedMachineConnectedCommand(async () => await ManualCheckPresentAsync(), CanUseHeldPart);
             ManualInspectCommand = CreatedMachineConnectedCommand(async () => await ManualInspectAsync(), CanUseHeldPart);
             ManualRotateCommand = CreatedMachineConnectedCommand(async () => await ManualRotateAsync(), () => CanUseHeldPart() && _pickStates == PickStates.Inspecting);
+            ManualCorrectDirectionCommand = CreatedMachineConnectedCommand(async () => await ManualCorrectDirectionAsync(), CanCorrectDirection);
             ManualReturnCommand = CreatedMachineConnectedCommand(async () => await ManualReturnAsync(), CanUseHeldPart);
             ManualConfirmReleaseCommand = CreatedMachineConnectedCommand(async () => await ManualConfirmReleaseAsync(), CanConfirmRelease);
             ManualVisualReleaseCommand = CreateCommand(ManualConfirmVisualRelease, () => !ManualBusy && ManualSourceHeld &&
@@ -100,6 +109,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 ManualPocketIndex = ManualDefaultPocketIndex;
                 ManualAngle = 0;
+                _settledManualAngle = null;
+                ManualCorrectionStatus = "Rotate to a known angle, then correct image direction.";
                 ManualStatus = "Ready for an explicit pickup. No feeder advance.";
                 ManualVacuum = "Not checked";
                 ManualInspectionCameraActive = false;
@@ -254,6 +265,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             var source = CaptureManualPickup(picking:true);
             if (!source.Successful) return InvokeResult.FromError(source.ErrorMessage);
             _pickStates = PickStates.Idle;
+            _settledManualAngle = null;
+            ManualCorrectionStatus = "Rotate to a known angle, then correct image direction.";
             _feederOffset = new Point2D<double>();
             ManualVacuum = "Not checked";
             return await PickCoreAsync(null, source.Result);
@@ -302,11 +315,69 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             () => CanUseHeldPart() && _pickStates == PickStates.Inspecting, async () =>
         {
             if (!BoardRigidTransform.Finite(ManualAngle)) return InvokeResult.FromError("Enter a valid rotation angle.");
+            return await RotateManualForObservationAsync(ManualAngle);
+        });
+
+        private async Task<InvokeResult> RotateManualForObservationAsync(double angle)
+        {
+            _settledManualAngle = null;
             SetManualInspectionPreview(false);
-            Machine.RotateToolHeadAngleAbsolute(ManualAngle);
+            Machine.SetAbsoluteMode();
+            Machine.RotateToolHeadAngleAbsolute(angle);
             var result = await Machine.SpinUntilIdleAsync();
-            if (result.Successful) SetManualInspectionPreview(true);
+            if (result.Successful)
+            {
+                _settledManualAngle = angle;
+                ManualAngle = angle;
+                SetManualInspectionPreview(true);
+            }
             return result;
+        }
+
+        private async Task<HeldPartPose> AwaitManualPoseAsync(DateTimeOffset newerThan)
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(4);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                if (!SameManualHead || !Machine.Connected || !Machine.VacuumPump) return null;
+                var pose = Machine.PartInspectionCaptureService?.LatestHeldPartPose;
+                if (pose != null && pose.CapturedAt > newerThan &&
+                    pose.Expectation?.PackageId == Convert.ToString(_manualPickup.Package.Id))
+                    return pose;
+                await Task.Delay(50);
+            }
+            return null;
+        }
+
+        // Supervised rotary correction only: no XY, Z or release. The same
+        // existing manual rotary route is used for the known sign probe.
+        public Task<InvokeResult> ManualCorrectDirectionAsync() => RunManualAsync("Correct image direction", CanCorrectDirection, async () =>
+        {
+            var target = ManualTargetDirection;
+            if (!BoardRigidTransform.Finite(target)) return InvokeResult.FromError("Enter a finite target image direction.");
+            var before = await AwaitManualPoseAsync(DateTimeOffset.UtcNow);
+            if (before == null) return InvokeResult.FromError("No fresh stable pin pose. Check the bottom camera.");
+            var start = _settledManualAngle.Value;
+            // Keep the probe inside the usual 0..360 test range when possible.
+            var probe = start + (start <= 270 ? 90 : -90);
+            ManualCorrectionStatus = "Measuring rotation direction...";
+            var moved = await RotateManualForObservationAsync(probe);
+            if (!moved.Successful) return moved;
+            var after = await AwaitManualPoseAsync(DateTimeOffset.UtcNow);
+            if (after == null) return InvokeResult.FromError("No stable pin pose after rotation probe.");
+            var sign = HeldPartRotation.ProbeSign(before.Direction, after.Direction) * Math.Sign(probe - start);
+            if (sign == 0) return InvokeResult.FromError("Rotation probe did not match 90 degrees; inspect before continuing.");
+            var correction = HeldPartRotation.Correction(after.Direction, target, sign);
+            var destination = NozzleRunoutMath.NormalizeAngle(probe + correction);
+            ManualCorrectionStatus = $"Image sign {sign:+0;-0}; command {destination:F2} deg; verifying...";
+            moved = await RotateManualForObservationAsync(destination);
+            if (!moved.Successful) return moved;
+            var final = await AwaitManualPoseAsync(DateTimeOffset.UtcNow);
+            if (final == null) return InvokeResult.FromError("No fresh stable pin pose after correction.");
+            var error = AsymmetricPinPattern.AngleDelta(final.Direction, target);
+            ManualCorrectionStatus = $"Target {NozzleRunoutMath.NormalizeAngle(target):F1}°, measured {final.Direction:F1}°, residual {error:+0.0;-0.0;0.0}°; image XY {final.X:+0.000;-0.000;0.000}, {final.Y:+0.000;-0.000;0.000} mm.";
+            return Math.Abs(error) <= 5 ? InvokeResult.Success :
+                InvokeResult.FromError("Residual exceeds provisional 5 degree test tolerance; no placement attempted.");
         });
 
         public Task<InvokeResult> ManualReturnAsync() => RunManualAsync("Return to source pocket", CanUseHeldPart, async () =>
@@ -343,6 +414,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             SetManualInspectionPreview(false);
             ManualInspectionCameraActive = false;
             _manualPickup = null;
+            _settledManualAngle = null;
             _pickStates = PickStates.Idle;
             _feederOffset = new Point2D<double>();
         }

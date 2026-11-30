@@ -41,6 +41,7 @@ namespace LagoVista.PickAndPlace.Interfaces.ViewModels.Vision
         // A fresh, processed position-camera frame with the already-configured
         // part-in-tape rectangle detector's results. Null until a valid frame.
         PocketRectangleFrameObservation LatestRectangleFrame { get; }
+        HeldPartPose LatestHeldPartPose { get; }
 
         // Shared pocket geometry, separate from legacy presence observations.
         PocketCalibrationObservation LatestPocketCalibration { get; }

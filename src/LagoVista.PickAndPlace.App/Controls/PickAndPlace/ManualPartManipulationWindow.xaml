@@ -39,6 +39,12 @@
      <TextBox Text="{Binding ManualAngle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="70" Margin="0,3,6,3"/>
      <Button Content="5. Rotate to angle (deg)" Command="{Binding ManualRotateCommand}"/>
     </StackPanel>
+                <TextBlock Text="SUPERVISED IMAGE ROTATION" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold" Margin="0,6,0,2"/>
+                <StackPanel Orientation="Horizontal">
+                  <TextBox Width="60" Text="{Binding ManualTargetDirection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,4"/>
+                  <Button Content="Correct image direction (deg)" Command="{Binding ManualCorrectDirectionCommand}" Margin="0,0,0,4"/>
+                </StackPanel>
+                <TextBlock Text="{Binding ManualCorrectionStatus}" Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
     <Button Content="6. Return to original pocket" Command="{Binding ManualReturnCommand}"/>
     <Button Content="7. Confirm release (vacuum)" Command="{Binding ManualConfirmReleaseCommand}"/>
     <Button Content="Visually confirm release / recovery" Command="{Binding ManualVisualReleaseCommand}" Background="#45576B" ToolTip="Use only after observing the nozzle is empty and both vacuum pumps are off. No motion."/>

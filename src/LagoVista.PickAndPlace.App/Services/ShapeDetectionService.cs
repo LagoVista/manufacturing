@@ -39,6 +39,8 @@ namespace LagoVista.PickAndPlace.App.Services
         private int? _activeNozzleHeadIndex;
         private readonly KnownLocationAutoThresholdGate _autoThresholdGate = new KnownLocationAutoThresholdGate();
         private readonly AsymmetricPinInspection _pinInspection = new AsymmetricPinInspection();
+        private HeldPartPose _latestHeldPartPose;
+        public HeldPartPose LatestHeldPartPose => System.Threading.Volatile.Read(ref _latestHeldPartPose);
         private VisionProfile _autoProfile;
         private object _autoGeometry;
 
@@ -528,6 +530,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 return null;
             }
 
+            System.Threading.Volatile.Write(ref _latestHeldPartPose, null);
             var img = source.Image;
             _feederBarcodeVertical = feederBarcodeVertical;
             var feederBarcodeMode = camera.CurrentVisionProfile.Key ==
@@ -734,6 +737,9 @@ namespace LagoVista.PickAndPlace.App.Services
                                     var scale=camera.EffectivePixelsPerMM;
                                     var pose=_pinInspection.Observe(pinBinary,scale,profile.TargetImageRadius,
                                         componentExpectation,profile.StabilizationCount,_machineRepo.CurrentMachine.Busy,out var diagnostic);
+                                    if (pose != null && _pinInspection.Stable(profile.StabilizationCount))
+                                        System.Threading.Volatile.Write(ref _latestHeldPartPose,
+                                            new HeldPartPose(componentExpectation,pose.X,pose.Y,pose.Angle,DateTimeOffset.UtcNow));
                                     if (!profile.ShowOriginalImage)
                                         CvInvoke.CvtColor(pinBinary,display,ColorConversion.Gray2Bgr);
                                     if(profile.ShowCrossHairs)
@@ -1203,6 +1209,7 @@ namespace LagoVista.PickAndPlace.App.Services
 
         public void Reset()
         {
+            System.Threading.Volatile.Write(ref _latestHeldPartPose, null);
             _pinInspection.Reset();
             _feederBarcode = null;
             _feederBarcodeVertical = null;

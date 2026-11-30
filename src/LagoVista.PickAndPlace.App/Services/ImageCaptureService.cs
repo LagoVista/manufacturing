@@ -191,6 +191,16 @@ namespace LagoVista.PickAndPlace.App.Services
         private TaskCompletionSource<byte[]> _pendingRectangleTuningFrame;
 
         public ComponentRectangleExpectation RectangleTuningExpectation => System.Threading.Volatile.Read(ref _componentRectangleExpectation);
+        public HeldPartPose LatestHeldPartPose
+        {
+            get
+            {
+                if (!IsCapturing || Machine?.Busy != false || CameraType != CameraTypes.PartInspection ||
+                    Profile?.PerformShapeDetection != true) return null;
+                var pose = _shapeDetectorService.LatestHeldPartPose;
+                return pose != null && pose.Fresh(RectangleTuningExpectation, DateTimeOffset.UtcNow) ? pose : null;
+            }
+        }
 
         public string HeldPartInspectionStrategy
         {

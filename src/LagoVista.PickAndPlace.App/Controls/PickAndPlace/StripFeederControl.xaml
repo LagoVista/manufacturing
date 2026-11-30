@@ -209,6 +209,12 @@
                   <TextBox Text="{Binding ManualAngle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="60" VerticalContentAlignment="Center" Margin="0,0,6,4"/>
                   <Button Content="5. Rotate (deg)" Command="{Binding ManualRotateCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
                 </StackPanel>
+                <TextBlock Text="SUPERVISED IMAGE ROTATION" Foreground="#A7D6FF" FontSize="11" FontWeight="Bold" Margin="0,6,0,2"/>
+                <StackPanel Orientation="Horizontal">
+                  <TextBox Width="60" Text="{Binding ManualTargetDirection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,4"/>
+                  <Button Content="Correct image direction (deg)" Command="{Binding ManualCorrectDirectionCommand}" Margin="0,0,0,4"/>
+                </StackPanel>
+                <TextBlock Text="{Binding ManualCorrectionStatus}" Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
                 <Button Content="6. Return to original pocket" Command="{Binding ManualReturnCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
                 <Button Content="7. Confirm release (vacuum)" Command="{Binding ManualConfirmReleaseCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
                 <Button Content="Visually confirm release / recovery" Command="{Binding ManualVisualReleaseCommand}" Style="{StaticResource WorkbenchButton}" Background="#45576B" Margin="0,0,0,4"/>
