@@ -518,6 +518,12 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                 var tune = await capture.AutoTuneExposureAsync();
                 var qualified = tune.Successful && capture.ExposureTuneProgress?.Usable == true &&
                     ReferenceEquals(camera.CurrentVisionProfile, profile);
+                if (!qualified)
+                {
+                    ExposureSteps[6].Status = "Failed";
+                    ExposureSteps[6].Detail = tune.ErrorMessage ?? "Disk brightness was not qualified.";
+                    ExposureSteps[6].Duration = (_exposureRunClock.Elapsed - _exposureStepStarted).TotalSeconds.ToString("F1") + " s";
+                }
                 StartExposureStep(7, "Returning nozzle to safe height and camera navigation.");
                 if (!Ready() || !ReferenceEquals(machine.CurrentMachineToolHead, head))
                     throw new InvalidOperationException("Machine state changed during exposure tuning. Review nozzle position.");
@@ -540,9 +546,12 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                     throw new InvalidOperationException("Camera navigation return not verified.");
                 if (!qualified)
                 {
-                    ExposureSteps[6].Status = "Failed";
-                    ExposureSteps[6].Detail = tune.ErrorMessage ?? "Disk brightness was not qualified.";
-                    throw new InvalidOperationException("Bottom exposure not qualified: " + tune.ErrorMessage);
+                    ExposureSteps[7].Status = "Passed";
+                    ExposureSteps[7].Duration = (_exposureRunClock.Elapsed - _exposureStepStarted).TotalSeconds.ToString("F1") + " s";
+                    _exposureCurrentStep = 6;
+                    ExposureCalibrationStatus = "Bottom exposure not qualified: " + tune.ErrorMessage;
+                    machine.AddStatusMessage(StatusMessageTypes.Warning, ExposureCalibrationStatus);
+                    return;
                 }
                 StartExposureStep(8, "Saving verified bottom-camera baseline.");
                 profile.Exposure = null;

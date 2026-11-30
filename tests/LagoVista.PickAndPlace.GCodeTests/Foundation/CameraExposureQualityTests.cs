@@ -5,6 +5,27 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
 {
     public class CameraExposureQualityTests
     {
+        [TestCase(55, 75, 2, 3, true)]
+        [TestCase(80, 110, 4, 5, true)]
+        [TestCase(0, 0, 0, 0, false)]
+        [TestCase(90, 110, 2, 3, false)]
+        [TestCase(60, 150, 2, 3, false)]
+        [TestCase(45, 120, 2, 3, false)]
+        [TestCase(60, 80, 9, 3, false)]
+        [TestCase(60, 80, 2, 13, false)]
+        public void DiskExposureUsesStableDarkBackgroundNotWhiteReference(
+            double median, double upper, double medianRange, double upperRange, bool expected)
+        {
+            Assert.That(CameraExposureQuality.IsDiskUsable(median, upper, medianRange, upperRange), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void DiskRejectsNonFiniteMeasurements()
+        {
+            Assert.That(CameraExposureQuality.IsDiskUsable(double.NaN, 80, 2, 3), Is.False);
+            Assert.That(CameraExposureQuality.IsDiskUsable(60, 80, double.PositiveInfinity, 3), Is.False);
+        }
+
         [TestCase(64, 235, 3, 5)]
         [TestCase(35, 214, 4, 8)]
         [TestCase(83, 234, 9, 14)]
