@@ -537,12 +537,14 @@ namespace LagoVista.PickAndPlace.App.Services
                          profile.Key == VisionProfile.VisionProfile_PartInWhiteTape ||
                          profile.Key == VisionProfile.VisionProfile_PartInClearTape);
                     if (!partInTape) componentExpectation = null;
-                    var autoKnownLocation = camera.CameraType?.Value == CameraTypes.Position &&
-                        CircleAutoThresholdProfiles.IsSupported(profile.Key) && profile.AutoThreshold;
+                    // Some circle/ROI profiles have a dedicated photometric and geometry gate.
+                    // This is a detector-routing choice, not a restriction on AutoThreshold.
+                    var dedicatedCircleAutoThreshold = camera.CameraType?.Value == CameraTypes.Position &&
+                        CircleAutoThresholdProfiles.UsesDedicatedCirclePipeline(profile.Key) && profile.AutoThreshold;
                     if (camera.CameraType?.Value == CameraTypes.Position &&
                         profile.Key == VisionProfile.VisionProfile_FeederLandmark)
                         return PerformFeederLandmark(img, camera, size);
-                    if (autoKnownLocation)
+                    if (dedicatedCircleAutoThreshold)
                         return PerformKnownLocationAutoThreshold(img, camera, size);
                     if (_autoProfile != null)
                     {
@@ -607,9 +609,12 @@ namespace LagoVista.PickAndPlace.App.Services
                             var autoPocket = partInTape && componentExpectation?.IsPocket == true &&
                                 profile.AutoThreshold && profile.PerformShapeDetection && profile.FindRectangles;
                             double? effectiveThreshold = null;
-                            if (camera.CurrentVisionProfile.ApplyThreshold || (partInTape && profile.AutoThreshold))
+                            if (camera.CurrentVisionProfile.ApplyThreshold || profile.AutoThreshold)
                             {
-                                var auto = partInTape && profile.AutoThreshold;
+                                // Otsu is a generic preprocessing option. It does not enable
+                                // circles or rectangles; each profile's existing detector toggles
+                                // and any dedicated raw-image detector remain authoritative.
+                                var auto = profile.AutoThreshold;
                                 effectiveThreshold = CvInvoke.Threshold(input, thresholdGray,
                                     auto ? 0 : profile.PrimaryThreshold / 100.0 * 255, 255,
                                     auto ? ThresholdType.Binary | ThresholdType.Otsu : ThresholdType.Binary);
