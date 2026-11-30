@@ -1121,25 +1121,38 @@ namespace LagoVista.PickAndPlace.App.Services
             var initial = camera.EffectiveExposure;
             var success = false;
             ExposureTuneProgress = null;
-            bool Valid() => _running && ReferenceEquals(device, _capture) &&
-                ReferenceEquals(camera, Camera) && ReferenceEquals(profile, Profile) &&
-                ReferenceEquals(machine, Machine) && machine?.Connected == true &&
-                machine.WasMachineHomed && !machine.Busy && !machine.IsLocating &&
-                head != null && ReferenceEquals(head, machine.CurrentMachineToolHead) &&
-                !machine.LeftVacuumPump && !machine.RightVacuumPump &&
-                profile?.Key == VisionProfile.VisionProfile_PartInspection &&
-                camera.ProfileSource == VisionProfileSource.Camera;
+            string InvalidReason()
+            {
+                if (!_running || !ReferenceEquals(device, _capture)) return "capture stopped or device changed";
+                if (!ReferenceEquals(camera, Camera) || !ReferenceEquals(profile, Profile)) return "camera or profile changed";
+                if (!ReferenceEquals(machine, Machine) || machine?.Connected != true || !machine.WasMachineHomed)
+                    return "machine changed, disconnected or no longer homed";
+                if (machine.Mode != OperatingMode.Manual || machine.IsLocating)
+                    return $"mode={machine.Mode}, locating={machine.IsLocating}";
+                if (machine.Busy || machine.ToSendQueueCount != 0 || machine.UnacknowledgedBytesSent != 0)
+                    return $"controller busy={machine.Busy}, queued={machine.ToSendQueueCount}, unacknowledged={machine.UnacknowledgedBytesSent}, polling={machine.LocationUpdateEnabled}";
+                if (head == null || !ReferenceEquals(head, machine.CurrentMachineToolHead)) return "selected nozzle head changed";
+                if (machine.LeftVacuumPump || machine.RightVacuumPump) return "vacuum pump enabled";
+                if (profile?.Key != VisionProfile.VisionProfile_PartInspection || camera.ProfileSource != VisionProfileSource.Camera)
+                    return "standard camera-owned Part Inspection profile required";
+                return null;
+            }
+            void CheckContext()
+            {
+                var reason = InvalidReason();
+                if (reason != null) throw new InvalidOperationException("Bottom-camera tuning context changed: " + reason + ".");
+            }
             try
             {
-                if (!Valid()) return InvokeResult.FromError("Bottom-camera disk tuning requires an idle empty nozzle and standard Part Inspection profile.");
+                CheckContext();
                 var candidate = Math.Round(initial >= -10 && initial <= -1 ? initial : -8.8, 1);
                 var step = 0.5;
                 var direction = 0;
                 for (int i = 0; i < 16; i++)
                 {
-                    if (!Valid()) return InvokeResult.FromError("Bottom-camera tuning context changed.");
-                    var sample = await MeasureReferenceTargetAsync(candidate, true);
-                    if (!Valid()) return InvokeResult.FromError("Bottom-camera tuning context changed during sampling.");
+                    CheckContext();
+                    var sample = await MeasureReferenceTargetAsync(candidate, true, CheckContext);
+                    CheckContext();
                     var usable = CameraExposureQuality.IsDiskUsable(sample.Dark, sample.White, sample.DarkRange, sample.WhiteRange);
                     ExposureTuneProgress = new CameraExposureTuneProgress
                     {
@@ -1166,6 +1179,10 @@ namespace LagoVista.PickAndPlace.App.Services
                     candidate = next;
                 }
                 return InvokeResult.FromError("No stable disk brightness found. Check framing, illumination and disk surface.");
+            }
+            catch (InvalidOperationException ex)
+            {
+                return InvokeResult.FromError(ex.Message);
             }
             finally
             {
@@ -1292,13 +1309,14 @@ namespace LagoVista.PickAndPlace.App.Services
             _lastExposure = exposure;
         }
 
-        private async Task<(double Dark, double White, double DarkRange, double WhiteRange)> MeasureReferenceTargetAsync(double exposure, bool disk = false)
+        private async Task<(double Dark, double White, double DarkRange, double WhiteRange)> MeasureReferenceTargetAsync(double exposure, bool disk = false, Action checkContext = null)
         {
             _capture.Set(Emgu.CV.CvEnum.CapProp.Exposure, exposure);
             _lastExposure = exposure;
 
             for (var idx = 0; idx < AutoTuneSettleFrames; idx++)
             {
+                checkContext?.Invoke();
                 using (var settleFrame = _capture.QueryFrame())
                 {
                 }
@@ -1311,6 +1329,7 @@ namespace LagoVista.PickAndPlace.App.Services
 
             for (var idx = 0; idx < AutoTuneSampleFrames; idx++)
             {
+                checkContext?.Invoke();
                 using (var originalFrame = _capture.QueryFrame())
                 {
                     if (originalFrame == null)

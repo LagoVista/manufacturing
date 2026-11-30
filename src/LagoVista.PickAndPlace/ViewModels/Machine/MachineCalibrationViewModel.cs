@@ -541,7 +541,21 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
             try
             {
                 StartExposureStep(6, "Sampling disk brightness inside a conservative annulus.");
-                var tune = await capture.AutoTuneExposureAsync();
+                // Manual-mode M114 polling uses the same command queue/Busy
+                // flag as motion. Pause only routine polling during this
+                // stationary optical measurement, not explicit readbacks.
+                var locationPolling = machine.LocationUpdateEnabled;
+                InvokeResult tune;
+                try
+                {
+                    machine.LocationUpdateEnabled = false;
+                    await WaitForSettled("Before disk sampling (position polling paused)");
+                    tune = await capture.AutoTuneExposureAsync();
+                }
+                finally
+                {
+                    machine.LocationUpdateEnabled = locationPolling;
+                }
                 var qualified = tune.Successful && capture.ExposureTuneProgress?.Usable == true &&
                     ReferenceEquals(camera.CurrentVisionProfile, profile);
                 if (!qualified)
