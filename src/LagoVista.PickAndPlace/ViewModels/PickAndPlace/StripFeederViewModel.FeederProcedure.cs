@@ -24,7 +24,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         public bool FeederFlowRunning
         {
             get => _feederFlowRunning;
-            private set { Set(ref _feederFlowRunning, value); RaisePropertyChanged(nameof(FeederFlowFinished)); }
+            private set
+            {
+                if (Set(ref _feederFlowRunning, value))
+                {
+                    RaisePropertyChanged(nameof(FeederFlowFinished));
+                    RaiseCanExecuteChanged();
+                }
+            }
         }
 
         public bool FeederFlowFinished

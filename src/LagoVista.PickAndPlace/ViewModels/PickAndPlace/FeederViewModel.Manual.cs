@@ -125,8 +125,31 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         protected virtual bool ManualFeederReady => true;
 
-        private bool CanStartManual() => !ManualSourceLocked && ManualMachineReady && ManualFeederReady &&
-            !Machine.LeftVacuumPump && !Machine.RightVacuumPump && CurrentComponent != null && CurrentComponentPackage != null;
+        public string ManualPickupBlocker
+        {
+            get
+            {
+                if (ManualBusy) return "Manual operation running.";
+                if (ManualSourceHeld) return "Part held; finish inspection or return.";
+                if (Machine == null || !Machine.Connected) return "Connect the machine.";
+                if (!Machine.WasMachineHomed) return "Home the machine.";
+                if (!Machine.WasMachinOriginCalibrated) return "Calibrate machine origin.";
+                if (Machine.IsLocating) return "Waiting for current vision operation.";
+                if (Machine.Mode != OperatingMode.Manual) return $"Waiting for Manual mode (current: {Machine.Mode}).";
+                if (!ManualFeederReady) return "Waiting for feeder operation to finish.";
+                if (Machine.LeftVacuumPump || Machine.RightVacuumPump) return "A vacuum pump is still on.";
+                if (CurrentComponent == null || CurrentComponentPackage == null) return "Select an assigned component and package.";
+                return null;
+            }
+        }
+
+        protected override void RaiseCanExecuteChanged()
+        {
+            base.RaiseCanExecuteChanged();
+            RaisePropertyChanged(nameof(ManualPickupBlocker));
+        }
+
+        private bool CanStartManual() => ManualPickupBlocker == null;
 
         private bool SameManualHead => _manualPickup != null && ReferenceEquals(Machine, _manualPickup.Machine) &&
             ReferenceEquals(Machine.CurrentMachineToolHead, _manualPickup.Head);

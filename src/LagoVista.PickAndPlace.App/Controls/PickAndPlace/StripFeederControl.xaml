@@ -209,6 +209,11 @@
                 <Button Content="7. Confirm release (vacuum)" Command="{Binding ManualConfirmReleaseCommand}" Style="{StaticResource WorkbenchButton}" Margin="0,0,0,4"/>
                 <Button Content="Visually confirm release / recovery" Command="{Binding ManualVisualReleaseCommand}" Style="{StaticResource WorkbenchButton}" Background="#45576B" Margin="0,0,0,4"/>
                 <TextBlock Text="{Binding ManualStatus}" Foreground="#A7D6FF" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                 <TextBlock Text="{Binding ManualPickupBlocker}" Foreground="#FFD28A" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0">
+                   <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                     <DataTrigger Binding="{Binding ManualPickupBlocker}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                   </Style.Triggers></Style></TextBlock.Style>
+                 </TextBlock>
                 <TextBlock Text="Supervised only. No strip index update or inventory consumption." Foreground="#C9D8E7" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
               </StackPanel>
             </Border>

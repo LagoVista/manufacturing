@@ -57,7 +57,10 @@ namespace LagoVista.PickAndPlace.ViewModels
                 e.PropertyName == nameof(Machine.IsLocating) ||
                 e.PropertyName == nameof(Machine.WasMachineHomed) ||
                 e.PropertyName == nameof(Machine.PositionImageCaptureService) ||
-                e.PropertyName == nameof(Machine.PartInspectionCaptureService))
+                e.PropertyName == nameof(Machine.PartInspectionCaptureService) ||
+                e.PropertyName == nameof(Machine.Mode) ||
+                e.PropertyName == nameof(Machine.LeftVacuumPump) ||
+                e.PropertyName == nameof(Machine.RightVacuumPump))
             {
                 RaiseCanExecuteChanged();
             }
