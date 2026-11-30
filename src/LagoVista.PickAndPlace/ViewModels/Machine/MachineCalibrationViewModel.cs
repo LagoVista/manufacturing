@@ -545,7 +545,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                 // flag as motion. Pause only routine polling during this
                 // stationary optical measurement, not explicit readbacks.
                 var locationPolling = machine.LocationUpdateEnabled;
-                InvokeResult tune;
+                LagoVista.Core.Validation.InvokeResult tune;
                 try
                 {
                     machine.LocationUpdateEnabled = false;
