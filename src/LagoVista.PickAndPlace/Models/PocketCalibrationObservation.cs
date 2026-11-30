@@ -28,7 +28,8 @@ namespace LagoVista.PickAndPlace.Models
 
         // Shared supervised pocket detection budget per acquisition attempt.
         public const int DetectionTimeoutMs = 4000;
-        public const double CenterToleranceMm = 0.075;
+        // Shared radial centering acceptance for auto and strip feeder pockets.
+        public const double CenterToleranceMm = 0.15;
         public const double MaxCorrectionMm = 1.0;
         public static bool TryTarget(PocketCalibrationObservation observation, long epoch,
             DateTimeOffset after, DateTimeOffset now, string cameraId, string profileKey,

@@ -22,6 +22,15 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(target.Y,Is.EqualTo(10.05).Within(.0001));
             Assert.That(residual,Is.EqualTo(Math.Sqrt(.0125)).Within(.0001));
         }
+        [TestCase(2, -8, true)]
+        [TestCase(15, 0, true)]
+        [TestCase(11, 11, false)]
+        [TestCase(16, 0, false)]
+        public void PocketCenteringUsesPointFifteenMmRadialTolerance(double x, double y, bool accepted)
+        {
+            Assert.That(Try(O(x:x,y:y),out _,out var residual),Is.True);
+            Assert.That(residual<=PocketCalibrationObservation.CenterToleranceMm,Is.EqualTo(accepted));
+        }
         [Test]
         public void RejectsStaleUnstableAndWrongEpoch()
         {
