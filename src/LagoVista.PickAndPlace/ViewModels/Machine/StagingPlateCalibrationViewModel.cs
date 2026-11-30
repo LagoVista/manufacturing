@@ -607,24 +607,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                     circle, _profile.Key, _scale, _moveCompletedUtc,
                     DateTimeOffset.UtcNow, out reason))
                 {
-                    if (!MachineReady(out reason) || Machine.Busy)
-                    {
-                        Fail(reason ?? "Machine changed while measuring position.");
-                        return null;
-                    }
-                    var location = await Machine.GetCurrentLocationAsync(5000);
-                    if (!location.Successful ||
-                        !StagingPlateReferenceGate.WithinWorkArea(
-                            location.Result, Machine.Settings.WorkAreaSize) ||
-                        !MachineReady(out reason) || Machine.Busy)
-                    {
-                        Fail("Could not verify measured position at " + label + ".");
-                        return null;
-                    }
-
-                    Log(label + " centered at X=" + location.Result.X.ToString("F3") +
-                        " Y=" + location.Result.Y.ToString("F3") + " mm.");
-                    return location.Result;
+                    return await ReadSettledReferencePositionAsync(label);
                 }
 
                 if (n == maximumCenteringMoves)
@@ -675,6 +658,75 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                 CurrentObservation = null;
             }
             return null;
+        }
+
+        // M114 position payload can precede its trailing serial acknowledgment.
+        // Do not treat that brief Busy state as failed optical centering.
+        private async Task<Point2D<double>> ReadSettledReferencePositionAsync(string label)
+        {
+            var machine = Machine;
+            if (!MachineReady(out var reason))
+            {
+                Fail(reason);
+                return null;
+            }
+
+            var polling = machine.LocationUpdateEnabled;
+            try
+            {
+                machine.LocationUpdateEnabled = false;
+                async Task<string> WaitForSerialQuietAsync()
+                {
+                    var quiet = 0;
+                    for (var i = 0; i < 40; i++)
+                    {
+                        if (!ReferenceEquals(machine, Machine))
+                            return "Machine selection changed.";
+                        if (!MachineReady(out var invalid)) return invalid;
+                        quiet = !machine.Busy && machine.ToSendQueueCount == 0 &&
+                            machine.UnacknowledgedBytesSent == 0 ? quiet + 1 : 0;
+                        if (quiet >= 2) return null;
+                        await Task.Delay(100);
+                    }
+                    return $"Controller did not settle (Busy={machine.Busy}, queued={machine.ToSendQueueCount}, unacknowledged={machine.UnacknowledgedBytesSent}).";
+                }
+
+                var error = await WaitForSerialQuietAsync();
+                if (error != null)
+                {
+                    Fail("Before reading " + label + ": " + error);
+                    return null;
+                }
+
+                var location = await machine.GetCurrentLocationAsync(5000);
+                if (!location.Successful)
+                {
+                    Fail("Position read failed at " + label + ": " + location.ErrorMessage);
+                    return null;
+                }
+
+                error = await WaitForSerialQuietAsync();
+                if (error != null)
+                {
+                    Fail("After reading " + label + ": " + error);
+                    return null;
+                }
+
+                if (!StagingPlateReferenceGate.WithinWorkArea(location.Result, machine.Settings.WorkAreaSize))
+                {
+                    Fail(StagingPlateReferenceGate.DescribeTravelViolation(location.Result,
+                        machine.Settings.WorkAreaSize, "Measured " + label));
+                    return null;
+                }
+
+                Log(label + " centered at X=" + location.Result.X.ToString("F3") +
+                    " Y=" + location.Result.Y.ToString("F3") + " mm; controller readback acknowledged.");
+                return location.Result;
+            }
+            finally
+            {
+                machine.LocationUpdateEnabled = polling;
+            }
         }
 
         private async Task<FiducialCircleObservation> WaitForFreshStableCircleAsync()
