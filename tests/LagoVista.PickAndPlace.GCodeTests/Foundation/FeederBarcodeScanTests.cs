@@ -81,6 +81,47 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public void RepeatedCorrectSymbolObservationsOutvoteFirstBiasedMeasurement()
+        {
+            // 0001, CRC 2. The first zero is measured as 1.20x in later
+            // frames, but the first observation is 1.32x (symbol 1).
+            var widths = new[] { 250, 60, 50, 50, 50, 50, 50, 50, 75, 100, 25 };
+            var marker = MakePrintedMarker(widths);
+            var biased = (byte[])marker.Clone();
+            for (var i = 497; i < 563; i++) biased[i] = 0;
+
+            var scan = new FeederBarcodeScan();
+            scan.AddCapture(Frame(biased, 0), 0, 100);
+            Assert.That(scan.HasVerifiedStart, Is.True, scan.Status);
+            scan.AddCapture(Frame(marker, 100), 1, 100);
+            scan.AddCapture(Frame(marker, 300), 3, 100);
+            Assert.That(scan.LastCaptureDetails, Does.Contain("c1=66px(1.32x)/c2=60px(1.20x)/c3=60px(1.20x)"));
+            scan.AddCapture(Frame(marker, 600), 6, 100);
+            scan.AddCapture(Frame(marker, 900), 9, 100);
+            Assert.That(scan.IsComplete, Is.True, scan.Status);
+            Assert.That(scan.FeederId, Is.EqualTo(0x0001));
+        }
+
+        [Test]
+        public void ConflictingSymbolVotesWithoutMajorityCannotVerify()
+        {
+            var widths = new[] { 250, 60, 50, 50, 50, 50, 50, 50, 75, 100, 25 };
+            var marker = MakePrintedMarker(widths);
+            var biased = (byte[])marker.Clone();
+            for (var i = 497; i < 563; i++) biased[i] = 0;
+
+            var scan = new FeederBarcodeScan();
+            scan.AddCapture(Frame(biased, 0), 0, 100);
+            scan.AddCapture(Frame(marker, 300), 3, 100);
+            scan.AddCapture(Frame(marker, 600), 6, 100);
+            scan.AddCapture(Frame(marker, 900), 9, 100);
+            Assert.That(scan.ObservedBars, Is.EqualTo(11), scan.Status);
+            Assert.That(scan.IsComplete, Is.False);
+            Assert.That(scan.FeederId, Is.Null);
+            Assert.That(scan.Status, Does.Contain("DATA BAR 1").And.Contain("no majority"));
+        }
+
+        [Test]
         public void ScannerKeepsStartScaleAfterStartLeavesLiveView()
         {
             var marker = MakePrintedMarker(PrintedWidths);

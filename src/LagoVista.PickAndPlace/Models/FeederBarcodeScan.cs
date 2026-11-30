@@ -15,7 +15,31 @@ namespace LagoVista.PickAndPlace.Models
         private sealed class MeasuredBar
         {
             public double CenterMm { get; set; }
-            public double WidthUnits { get; set; }
+            public List<(int Capture, int Pixels, double Units)> Observations { get; } =
+                new List<(int Capture, int Pixels, double Units)>();
+
+            public double WidthUnits
+            {
+                get
+                {
+                    var widths = Observations.Select(observation => observation.Units).OrderBy(width => width).ToArray();
+                    var middle = widths.Length / 2;
+                    return widths.Length % 2 == 0
+                        ? (widths[middle - 1] + widths[middle]) / 2.0
+                        : widths[middle];
+                }
+            }
+
+            public int? ConsensusSymbol()
+            {
+                // Registration tolerance is not symbol agreement. A strict
+                // majority of actual observations must support one class.
+                var winner = Observations.Select(observation => ClassifyData(observation.Units))
+                    .Where(value => value.HasValue).GroupBy(value => value.Value)
+                    .OrderByDescending(group => group.Count()).FirstOrDefault();
+                return winner != null && winner.Count() > Observations.Count / 2
+                    ? (int?)winner.Key : null;
+            }
         }
 
         private const int TotalBars = 11;
@@ -46,6 +70,15 @@ namespace LagoVista.PickAndPlace.Models
         public bool IsComplete { get; private set; }
         public int? FeederId { get; private set; }
         public string Status { get; private set; } = "Frame the first bar, then capture.";
+        public string LastCaptureDetails { get; private set; } = String.Empty;
+
+        private string DescribeObservations()
+        {
+            return String.Join("; ", _bars.OrderBy(bar => bar.CenterMm).Select((bar, index) =>
+                $"{index}: " + String.Join("/", bar.Observations.Select(observation =>
+                    $"c{observation.Capture}={observation.Pixels}px({observation.Units.ToString("F2", CultureInfo.InvariantCulture)}x)")) +
+                $" median={bar.WidthUnits.ToString("F2", CultureInfo.InvariantCulture)}x"));
+        }
 
         /// <summary>
         /// Supply the fixed-band signal and the measured position of the
@@ -63,6 +96,7 @@ namespace LagoVista.PickAndPlace.Models
                 throw new ArgumentOutOfRangeException(nameof(machineAxisMm));
 
             CaptureCount++;
+            LastCaptureDetails = $"Barcode capture {CaptureCount} at axis {machineAxisMm:F3} mm";
             IReadOnlyList<FeederBarcodeBar> detected;
             if (!HasVerifiedStart)
             {
@@ -70,6 +104,7 @@ namespace LagoVista.PickAndPlace.Models
                 if (!calibration.HasVerifiedStart)
                 {
                     Status = calibration.Status;
+                    LastCaptureDetails += $": {Status}; raw widths [{String.Join(", ", calibration.Bars.Select(bar => bar.EndPixel - bar.StartPixel))}]px";
                     return;
                 }
 
@@ -100,17 +135,19 @@ namespace LagoVista.PickAndPlace.Models
                         MaximumMarkerLengthMm + MaximumRegistrationCorrectionMm)
                     continue;
 
-                incoming.Add(new MeasuredBar
-                {
-                    CenterMm = center,
-                    WidthUnits = (bar.EndPixel - bar.StartPixel) / _pixelsPerUnit
-                });
+                var measured = new MeasuredBar { CenterMm = center };
+                var pixels = bar.EndPixel - bar.StartPixel;
+                measured.Observations.Add((CaptureCount, pixels, pixels / _pixelsPerUnit));
+                incoming.Add(measured);
             }
 
+            LastCaptureDetails += $"; START scale {_pixelsPerUnit:F2} px/unit; raw widths " +
+                $"[{String.Join(", ", detected.Select(bar => bar.EndPixel - bar.StartPixel))}]px";
             if (_bars.Count == 0)
             {
                 _bars.AddRange(incoming);
                 Validate();
+                LastCaptureDetails += $"; accumulated [{DescribeObservations()}]; {Status}";
                 return;
             }
 
@@ -123,12 +160,14 @@ namespace LagoVista.PickAndPlace.Models
             {
                 Status = $"OVERLAP NOT VERIFIED: no two matching bars at capture {CaptureCount}. " +
                     $"Retained {_bars.Count}/{TotalBars} unique bars; restart scan with smaller steps.";
+                LastCaptureDetails += $"; accumulated [{DescribeObservations()}]; {Status}";
                 return;
             }
 
             LastRegistrationCorrectionMm = correctionMm;
             LastOverlapCount = overlapCount;
             var additions = new List<MeasuredBar>();
+            var matched = new HashSet<MeasuredBar>();
             foreach (var bar in incoming)
             {
                 bar.CenterMm += correctionMm;
@@ -140,7 +179,16 @@ namespace LagoVista.PickAndPlace.Models
                     Math.Abs(candidate.CenterMm - bar.CenterMm) < DuplicateCenterToleranceMm);
                 if (previous != null)
                 {
-                    if (Math.Abs(previous.WidthUnits - bar.WidthUnits) > DuplicateWidthToleranceUnits)
+                    // Keep each position's measurement, but never count two
+                    // runs in one frame as independent observations of one bar.
+                    if (!matched.Add(previous))
+                    {
+                        _overlapConflict = true;
+                        break;
+                    }
+                    var widthConflict = Math.Abs(previous.WidthUnits - bar.WidthUnits) > DuplicateWidthToleranceUnits;
+                    previous.Observations.AddRange(bar.Observations);
+                    if (widthConflict)
                     {
                         _overlapConflict = true;
                         break;
@@ -156,6 +204,7 @@ namespace LagoVista.PickAndPlace.Models
 
             Validate();
             Status += $" (overlap {overlapCount}, registration {correctionMm:+0.00;-0.00;0.00} mm)";
+            LastCaptureDetails += $"; accumulated [{DescribeObservations()}]; {Status}";
         }
 
         private bool TryRegisterOverlap(IReadOnlyList<MeasuredBar> incoming,
@@ -307,19 +356,19 @@ namespace LagoVista.PickAndPlace.Models
             var candidateId = 0;
             for (var i = 1; i <= 8; i++)
             {
-                var value = ClassifyData(ordered[i].WidthUnits);
+                var value = ordered[i].ConsensusSymbol();
                 if (!value.HasValue)
                 {
-                    Status = $"DATA BAR {i}: {ordered[i].WidthUnits:F2}x is not a valid width.";
+                    Status = $"DATA BAR {i}: {ordered[i].WidthUnits:F2}x has no majority valid symbol.";
                     return;
                 }
                 candidateId = (candidateId << 2) | value.Value;
             }
 
-            var check = ClassifyData(ordered[9].WidthUnits);
+            var check = ordered[9].ConsensusSymbol();
             if (!check.HasValue)
             {
-                Status = $"CHECK BAR: {ordered[9].WidthUnits:F2}x is not a valid width.";
+                Status = $"CHECK BAR: {ordered[9].WidthUnits:F2}x has no majority valid symbol.";
                 return;
             }
             if (Math.Abs(ordered[10].WidthUnits - FeederBarcodeSignal.EndBarUnits) >= WidthToleranceUnits)

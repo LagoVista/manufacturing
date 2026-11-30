@@ -796,6 +796,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     var stableSignal = FeederBarcodeSignal.CreateTemporalMedian(samples);
                     var machineAxisMm = vertical ? -location.Result.Y : location.Result.X;
                     scan.AddCapture(stableSignal, machineAxisMm, capture.Camera.EffectivePixelsPerMM);
+                    Machine.AddStatusMessage(StatusMessageTypes.Info, scan.LastCaptureDetails);
                     if (scan.IsComplete)
                     {
                         // Keep the full diagnostic in machine history but show a
