@@ -1,4 +1,6 @@
 using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
+using LagoVista.PickAndPlace.Models;
+using LagoVista.Manufacturing.Models;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows;
@@ -12,6 +14,8 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
     public partial class FeederCalibrationProgressWindow : Window
     {
         private bool _started;
+        public StripFeederCalibrationScope Scope { get; set; } = StripFeederCalibrationScope.Full;
+        public StripFeederRow SelectedRow { get; set; }
 
         public FeederCalibrationProgressWindow()
         {
@@ -44,7 +48,12 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
             {
                 if (wasEnabled)
                     owner.IsEnabled = false;
-                await Procedure.StartFeederCalibrationFlowAsync();
+                if (Scope != StripFeederCalibrationScope.Full && !ReferenceEquals(Procedure.CurrentRow, SelectedRow))
+                {
+                    MessageBox.Show(this, "The selected row changed. Open calibration from the desired row.", "Row calibration");
+                    return;
+                }
+                await Procedure.StartFeederCalibrationFlowAsync(Scope);
             }
             finally
             {

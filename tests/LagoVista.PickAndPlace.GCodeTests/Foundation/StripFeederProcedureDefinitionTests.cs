@@ -62,6 +62,14 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public void InspectScopeRunsOnlyCurrentPocket()
+        {
+            var inspect = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.InspectCurrentPart);
+            Assert.That(inspect.Steps.Single().Key,Is.EqualTo("verify-current-part"));
+            Assert.That(inspect.Key,Is.EqualTo("strip-feeder-inspect-current-part"));
+        }
+
+        [Test]
         public void V1PublishedDefinitionRemainsUntouched()
         {
             var version1 = StripFeederCalibrationDefinition.Create();

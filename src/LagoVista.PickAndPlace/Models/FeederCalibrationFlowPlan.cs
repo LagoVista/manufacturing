@@ -23,7 +23,11 @@ namespace LagoVista.PickAndPlace.Models
                 .ToList();
         }
 
-        public static List<FeederCalibrationFlowStep> Steps(StripFeeder feeder)
+        public static bool ValidRowParameters(int count, int index, int maximum) =>
+            count >= 1 && count <= maximum && index >= 1 && index <= count;
+
+        public static List<FeederCalibrationFlowStep> Steps(StripFeeder feeder,
+            StripFeederCalibrationScope scope = StripFeederCalibrationScope.Full, StripFeederRow selected = null)
         {
             var items = new List<FeederCalibrationFlowStep>();
             void Add(string title, string key, int? rowIndex = null) =>
@@ -32,16 +36,24 @@ namespace LagoVista.PickAndPlace.Models
                     StepKey = key, RowIndex = rowIndex
                 });
 
-            Add("Move to calculated feeder origin", "approach-origin");
-            Add("Find and save feeder origin", "center-fiducial");
-            Add("Read barcode and confirm feeder ID", "barcode");
+            if (scope == StripFeederCalibrationScope.Full)
+            {
+                Add("Move to calculated feeder origin", "approach-origin");
+                Add("Find and save feeder origin", "center-fiducial");
+                Add("Read barcode and confirm feeder ID", "barcode");
+            }
 
-            foreach (var row in InstalledRows(feeder))
+            foreach (var row in InstalledRows(feeder).Where(row => scope == StripFeederCalibrationScope.Full || ReferenceEquals(row, selected)))
             {
                 var prefix = $"Tape {row.RowIndex}";
-                Add(prefix + " · First reference hole (feed start)", "first-tape-hole", row.RowIndex);
-                Add(prefix + " · Second reference hole", "last-tape-hole", row.RowIndex);
+                if (scope != StripFeederCalibrationScope.InspectCurrentPart)
+                {
+                    Add(prefix + " · First reference hole (feed start)", "first-tape-hole", row.RowIndex);
+                    Add(prefix + " · Second reference hole", "last-tape-hole", row.RowIndex);
+                }
                 Add(prefix + " · Find and save current component", "verify-current-part", row.RowIndex);
+                if (scope == StripFeederCalibrationScope.InspectCurrentPart)
+                    continue;
                 if (row.CurrentPartIndex > 1)
                 {
                     Add(prefix + " · Previous pocket empty", "verify-previous-empty", row.RowIndex);

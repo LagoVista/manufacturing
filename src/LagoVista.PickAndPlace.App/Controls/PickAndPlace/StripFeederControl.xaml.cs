@@ -3,6 +3,7 @@
 // IndexVersion: 2
 // --- END CODE INDEX META ---
 using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
+using LagoVista.PickAndPlace.Models;
 using DirectShowLib;
 using LagoVista.Core.IOC;
 using LagoVista.Core.Models;
@@ -71,31 +72,76 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
         }
 
         private void OpenFeederCalibration_Click(object sender, RoutedEventArgs e)
+            => OpenCalibration(StripFeederCalibrationScope.Full);
+
+        private async Task<bool> SaveRowParametersAsync()
         {
-            if (!(DataContext is IStripFeederViewModel vm) || vm.Current == null)
+            if (!(DataContext is IStripFeederViewModel vm) || vm.CurrentRow == null ||
+                vm.FeederFlowRunning || vm.ManualSourceLocked) return false;
+            if (!Int32.TryParse(RowPartCount.Text, out var count) ||
+                !Int32.TryParse(RowCurrentPart.Text, out var index))
             {
-                MessageBox.Show("Select a saved strip feeder before starting calibration.",
+                MessageBox.Show(Window.GetWindow(this), "Enter whole numbers for parts and current part.", "Row parameters");
+                return false;
+            }
+            var owner = Window.GetWindow(this);
+            var enabled = owner?.IsEnabled == true;
+            try
+            {
+                if (enabled) owner.IsEnabled = false;
+                var result = await vm.SaveSelectedRowParametersAsync(count, index);
+                if (!result.Successful)
+                {
+                    MessageBox.Show(owner, result.ErrorMessage, "Row parameters");
+                    return false;
+                }
+                return true;
+            }
+            finally { if (enabled) owner.IsEnabled = true; }
+        }
+
+        private async void SaveRowParameters_Click(object sender, RoutedEventArgs e)
+            => await SaveRowParametersAsync();
+
+        private async void InspectCurrentPart_Click(object sender, RoutedEventArgs e)
+        {
+            if (await SaveRowParametersAsync())
+                OpenCalibration(StripFeederCalibrationScope.InspectCurrentPart);
+        }
+
+        private async void CalibrateRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (await SaveRowParametersAsync())
+                OpenCalibration(StripFeederCalibrationScope.InstalledTape);
+        }
+
+        private void OpenCalibration(StripFeederCalibrationScope scope)
+        {
+            if (!(DataContext is IStripFeederViewModel vm) || vm.Current == null ||
+                (scope != StripFeederCalibrationScope.Full && vm.CurrentRow == null))
+            {
+                MessageBox.Show("Select a saved strip feeder and the intended row.",
                     "Feeder calibration", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-
-            // One progress window per workbench. Modeless presentation allows
-            // inspection/repositioning after the run without a nested modal loop.
             var existing = Application.Current.Windows.OfType<FeederCalibrationProgressWindow>()
                 .FirstOrDefault(w => w.IsVisible && ReferenceEquals(w.DataContext, vm));
             if (existing != null)
             {
-                if (existing.WindowState == System.Windows.WindowState.Minimized)
-                    existing.WindowState = System.Windows.WindowState.Normal;
-                existing.Activate();
-                return;
+                if (vm.FeederFlowRunning)
+                {
+                    existing.Activate();
+                    return;
+                }
+                existing.Close();
             }
-            if (vm.FeederFlowRunning)
-                return;
+            if (vm.FeederFlowRunning || vm.ManualSourceLocked) return;
             var dialog = new FeederCalibrationProgressWindow
             {
                 DataContext = vm,
-                Owner = Window.GetWindow(this)
+                Owner = Window.GetWindow(this),
+                Scope = scope,
+                SelectedRow = scope == StripFeederCalibrationScope.Full ? null : vm.CurrentRow
             };
             dialog.Show();
         }
