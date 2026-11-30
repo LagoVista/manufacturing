@@ -444,7 +444,10 @@ namespace LagoVista.PickAndPlace.Models
             }
             // We detect two distinct pressure states, NOT accurate physical
             // pressure. Robust bounds must not overlap, and center separation
-            // must exceed four times the combined state noise radii.
+            // must exceed 2.75 times the combined state noise radii.
+            // This retains weak-seal rejection without discarding well-separated
+            // small-nozzle measurements with an asymmetric sealed noise band.
+            const double requiredNoiseMultiplier = 2.75;
             var openToSealed = sealedBand.MeanRawCount - noPart.MeanRawCount;
             var direction = Math.Sign(openToSealed);
             var noiseRadius = noPart.NoiseRadiusRaw + sealedBand.NoiseRadiusRaw;
@@ -452,7 +455,7 @@ namespace LagoVista.PickAndPlace.Models
                 ? noPart.RobustMinimumRawCount - sealedBand.RobustMaximumRawCount
                 : sealedBand.RobustMinimumRawCount - noPart.RobustMaximumRawCount;
             if (direction == 0 || observedGap <= 0 ||
-                Math.Abs(openToSealed) < 4.0 * noiseRadius)
+                Math.Abs(openToSealed) < requiredNoiseMultiplier * noiseRadius)
             {
                 failure = "Head " + idle.HeadIndex +
                     " open and obstructed sensor bands overlap or lack sufficient noise margin. " +
@@ -465,7 +468,7 @@ namespace LagoVista.PickAndPlace.Models
                     sealedBand.RobustMaximumRawCount + "], noise +/-" +
                     sealedBand.NoiseRadiusRaw.ToString("F0") + "); " +
                     "center separation " + Math.Abs(openToSealed).ToString("F0") +
-                    ", required " + (4.0 * noiseRadius).ToString("F0") +
+                    ", required " + (requiredNoiseMultiplier * noiseRadius).ToString("F0") +
                     ", robust gap " + observedGap.ToString("F0") +
                     " raw counts. Calibration withheld; verify physical nozzle contact/seal.";
                 return false;

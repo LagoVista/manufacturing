@@ -267,6 +267,32 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(reason, Does.Contain("Calibration withheld"));
         }
 
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void WellSeparatedSmallNozzleBandsWithNoisySealCanCalibrate(int polarity)
+        {
+            // Reconstruct the reported robust bounds and trimmed centers, not
+            // the original raw sample sequence (which was not available).
+            var idle = RobustCapture(1, Enumerable.Repeat(4000L * polarity, 15).ToArray(), 0);
+            var open = RobustCapture(1, Enumerable.Repeat(-209280L, 3)
+                .Concat(Enumerable.Repeat(-203729L, 9))
+                .Concat(Enumerable.Repeat(-194022L, 3))
+                .Select(raw => raw * polarity).ToArray(), 1);
+            var sealedBand = RobustCapture(1, Enumerable.Repeat(-983033L, 3)
+                .Concat(Enumerable.Repeat(-885465L, 9))
+                .Concat(Enumerable.Repeat(-667458L, 3))
+                .Select(raw => raw * polarity).ToArray(), 2);
+
+            Assert.That(VacuumCalibrationCandidate.TryCreate(idle, open, sealedBand,
+                VacuumPressureSampling.RequiredResponse(idle), 12, 3,
+                out var candidate, out var reason), Is.True, reason);
+            Assert.That(candidate.ObservedBandGapRaw, Is.EqualTo(458178));
+            Assert.That(candidate.Classify(open.RobustMinimumRawCount), Is.EqualTo(VacuumPickupClassification.NoPart));
+            Assert.That(candidate.Classify(open.RobustMaximumRawCount), Is.EqualTo(VacuumPickupClassification.NoPart));
+            Assert.That(candidate.Classify(sealedBand.RobustMinimumRawCount), Is.EqualTo(VacuumPickupClassification.PartPresent));
+            Assert.That(candidate.Classify(sealedBand.RobustMaximumRawCount), Is.EqualTo(VacuumPickupClassification.PartPresent));
+        }
+
         [Test]
         public void RobustWindowStillRejectsStaleAndWrongHeadEvidence()
         {
