@@ -9,6 +9,7 @@ using LagoVista.PickAndPlace.Interfaces.ViewModels.Machine;
 using LagoVista.PickAndPlace.Interfaces.ViewModels.Vision;
 using LagoVista.PickAndPlace.Models;
 using System.Diagnostics;
+using System.Linq;
 using System;
 using System.Threading.Tasks;
 using LagoVista.Core.Models.Drawing;
@@ -19,9 +20,12 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
     {
         ILocatorViewModel _locatorViewModel;
         private readonly StagingPlateCalibrationRunner _stagingPlateCalibration;
+        private readonly IMachineCalibrationViewModel _exposureCalibration;
 
-        public MachineCoreActionsViewModel(IMachineRepo machineRepo, ILocatorViewModel locatorViewModel) : base(machineRepo)
+        public MachineCoreActionsViewModel(IMachineRepo machineRepo, ILocatorViewModel locatorViewModel,
+            IMachineCalibrationViewModel exposureCalibration) : base(machineRepo)
         {
+            _exposureCalibration = exposureCalibration ?? throw new ArgumentNullException(nameof(exposureCalibration));
             HomeCommand = new RelayCommand(Home, () => Machine != null && Machine.Connected);
             SkipHomeCommand = new RelayCommand(() => Machine.SetHomed(), () => Machine != null && Machine.Connected && !Machine.WasMachineHomed);
             RegisterCommandHandler(SkipHomeCommand);
@@ -86,7 +90,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
 
         public async void MachineVisionOrigin()
         {
-            if (_stagingPlateCalibration.Running || _originRunning)
+            if (_stagingPlateCalibration.Running || _originRunning || _exposureCalibration.ExposureCalibrationRunning)
                 return;
             _originRunning = true;
             try
@@ -106,54 +110,45 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                 foreach (var plate in MachineConfiguration.StagingPlates)
                     plate.IsCalibrated = false;
 
-                Machine.SetVisionProfile(Manufacturing.Models.CameraTypes.Position, VisionProfile.VisionProfile_MachineFiducual);
-                Machine.SendSafeMoveHeight();
-                await Machine.MoveToCameraAsync();
-                Machine.GotoPoint(MachineConfiguration.MachineFiducial);
-                var positioned = await Machine.SpinUntilIdleAsync();
+                // Use the same verified two-camera procedure as the exposure
+                // calibration dialog. Do not keep a second exposure algorithm here.
+                var machine = Machine;
+                var camera = machine.PositionImageCaptureService?.Camera;
+                if (camera == null)
+                    throw new InvalidOperationException("The position camera is unavailable.");
+                if (_exposureCalibration.ExposureCalibrationRunning)
+                    throw new InvalidOperationException("Camera exposure calibration is already running.");
+
+                _exposureCalibration.SelectedMachineCamera = camera;
+                machine.AddStatusMessage(StatusMessageTypes.Info, "Calibrating top and bottom camera exposure.");
+                await _exposureCalibration.RunExposureCalibrationAsync();
+
+                if (!ReferenceEquals(machine, Machine) ||
+                    !ReferenceEquals(machine, _exposureCalibration.Machine) ||
+                    _exposureCalibration.ExposureCalibrationRunning ||
+                    _exposureCalibration.ExposureSteps.Count == 0 ||
+                    !_exposureCalibration.ExposureSteps.All(step => step.Status == "Passed"))
+                    throw new InvalidOperationException("Camera exposure calibration did not complete: " +
+                        _exposureCalibration.ExposureCalibrationStatus);
+
+                // The shared operation ends at the bottom camera, at verified
+                // safe height in camera navigation. Re-approach the top
+                // fiducial before running the existing origin/staging sequence.
+                if (!machine.Connected || !machine.WasMachineHomed ||
+                    machine.Mode != OperatingMode.Manual || machine.IsLocating ||
+                    machine.Busy || machine.ToSendQueueCount != 0 || machine.UnacknowledgedBytesSent != 0 ||
+                    machine.CurrentMachineToolHead != null)
+                    throw new InvalidOperationException("Machine is not ready to resume origin calibration.");
+
+                machine.SetVisionProfile(CameraTypes.Position, VisionProfile.VisionProfile_MachineFiducual);
+                machine.SendSafeMoveHeight();
+                machine.GotoPoint(MachineConfiguration.MachineFiducial);
+                var positioned = await machine.SpinUntilIdleAsync(10000);
                 if (!positioned.Successful)
                     throw new InvalidOperationException("Machine fiducial approach failed: " + positioned.ErrorMessage);
                 Machine.DebugWriteLine($"[MachineVisionOrigin] - Moved into position {_originSW.Elapsed.TotalMilliseconds}ms");
 
-                if (Machine.PositionImageCaptureService != null)
-                {
-                    var autoTuneResult = await Machine.PositionImageCaptureService.AutoTuneExposureAsync();
-                    if (autoTuneResult.Successful)
-                    {
-                        var camera = Machine.PositionImageCaptureService.Camera;
-                        // Only the Machine Fiducial inherits the newly calibrated camera baseline.
-                        // Other profiles may require a different exposure for their lighting.
-                        foreach (var profile in camera.VisionProfiles)
-                        {
-                            if (profile.Key == VisionProfile.VisionProfile_MachineFiducual)
-                                profile.Exposure = null;
-                        }
-
-                        var saveResult = await MachineRepo.SaveCurrentMachineAsync();
-                        if (saveResult.Successful)
-                        {
-                            Machine.AddStatusMessage(
-                                Manufacturing.Models.StatusMessageTypes.Info,
-                                $"Camera exposure calibrated to {camera.Exposure:F1}.");
-                        }
-                        else
-                        {
-                            Machine.AddStatusMessage(
-                                Manufacturing.Models.StatusMessageTypes.Warning,
-                                $"Camera exposure calibrated but could not be saved: {saveResult.ErrorMessage}");
-                        }
-                    }
-                    else
-                    {
-                        Machine.DebugWriteLine(
-                            $"[MachineVisionOrigin] Camera exposure Auto-Tune failed: {autoTuneResult.ErrorMessage}");
-                        Machine.AddStatusMessage(
-                            Manufacturing.Models.StatusMessageTypes.Warning,
-                            $"Camera exposure Auto-Tune skipped during origin calibration: {autoTuneResult.ErrorMessage}");
-                    }
-                }
-
-                await RunOriginOpticalAsync(Machine);
+                await RunOriginOpticalAsync(machine);
             }
             }
             catch (Exception ex)
