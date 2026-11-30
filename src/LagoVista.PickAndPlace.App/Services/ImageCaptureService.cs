@@ -192,6 +192,23 @@ namespace LagoVista.PickAndPlace.App.Services
 
         public ComponentRectangleExpectation RectangleTuningExpectation => System.Threading.Volatile.Read(ref _componentRectangleExpectation);
 
+        public string HeldPartInspectionStrategy
+        {
+            get
+            {
+                var expectation = RectangleTuningExpectation;
+                if (expectation == null || expectation.IsPocket)
+                    return "Inspection not armed — click Bottom camera again.";
+                if (Profile?.PerformShapeDetection != true)
+                    return "Inspection armed — enable Shape detection on bottom camera.";
+                if (expectation.AsymmetricPinCount > 0)
+                    return $"Inspection armed: SOT23-{expectation.AsymmetricPinCount} pin pattern.";
+                return Profile.FindRectangles
+                    ? "Inspection armed: body rectangle."
+                    : "Body inspection armed — enable Find rectangles.";
+            }
+        }
+
         // Capture one raw frame before overlays. No motion, illumination or profile writes.
         public async Task<InvokeResult<byte[]>> CaptureRectangleTuningFrameAsync()
         {
@@ -248,6 +265,9 @@ namespace LagoVista.PickAndPlace.App.Services
 
         private void VisionProfile_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(VisionProfile.PerformShapeDetection) ||
+                e.PropertyName == nameof(VisionProfile.FindRectangles))
+                RaisePropertyChanged(nameof(HeldPartInspectionStrategy));
             if (e.PropertyName == nameof(VisionProfile.PixelsPerMM))
             {
                 // MVLocatedCircle captures px/mm at construction. Invalidate
@@ -297,6 +317,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 ObserveCurrentProfileScale();
                 _shapeDetectorService.Reset();
                 RaisePropertyChanged(nameof(Profile));
+                RaisePropertyChanged(nameof(HeldPartInspectionStrategy));
             }
             else if (e.PropertyName == nameof(Camera.PixelsPerMM))
             {
@@ -311,6 +332,7 @@ namespace LagoVista.PickAndPlace.App.Services
         public void SetComponentRectangleExpectation(ComponentRectangleExpectation expectation)
         {
             System.Threading.Volatile.Write(ref _componentRectangleExpectation, expectation);
+            RaisePropertyChanged(nameof(HeldPartInspectionStrategy));
             System.Threading.Volatile.Write(ref _latestRectangleFrame, null);
             BeginPocketCalibrationObservation();
             _shapeDetectorService.Reset();

@@ -165,6 +165,10 @@
             <StackPanel>
               <TextBlock Text="{Binding Machine.PositionImageCaptureService.Profile.Key, StringFormat='POSITION PROFILE: {0}'}" Foreground="#A9D9FF" FontSize="11" FontWeight="Bold"/>
               <TextBlock Text="{Binding Machine.PositionImageCaptureService.CaptureDiagnostics}" FontSize="11" Foreground="#D6E4F2" TextWrapping="Wrap"/>
+              <StackPanel Visibility="{Binding ManualInspectionCameraActive, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{Binding Machine.PartInspectionCaptureService.Profile.Key, StringFormat='BOTTOM PROFILE: {0}'}" Foreground="#A9D9FF" FontSize="11" FontWeight="Bold"/>
+                <TextBlock Text="{Binding Machine.PartInspectionCaptureService.HeldPartInspectionStrategy}" Foreground="#FFD28A" FontSize="12" TextWrapping="Wrap"/>
+              </StackPanel>
               <TextBlock Text="{Binding ManualStatus}" FontSize="12" Foreground="#A7D6FF" TextWrapping="Wrap" Margin="0,4,0,0"/>
             </StackPanel>
           </Border>
@@ -241,7 +245,9 @@
             </Border>
             <Border Background="#263342" CornerRadius="8" Padding="10" Margin="0,0,0,10">
               <StackPanel>
-                <TextBlock Text="VISION / ALGORITHM INPUT" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
+                <StackPanel>
+                  <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding ManualInspectionCameraActive}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
+                <TextBlock Text="POSITION CAMERA / ALGORITHM INPUT" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
                 <WrapPanel Margin="0,6,0,4">
                   <Button Content="Vision Settings" Click="VisionSettings_Click" Style="{StaticResource WorkbenchButton}"/>
                   <Button Content="Tune Rectangle" Click="TuneRectangle_Click" Style="{StaticResource WorkbenchButton}"/>
@@ -269,6 +275,34 @@
                   <TextBlock Grid.Column="2" Text="{Binding Machine.PositionImageCaptureService.Profile.PrimaryThreshold, StringFormat='{}{0}/100'}" Foreground="#A9D9FF" Margin="7,0,0,0" VerticalAlignment="Center"/>
                 </Grid>
                 <TextBlock Text="Raw image shows camera input; disable it to inspect the detector's processed image. Tune only while the machine is stationary." Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                </StackPanel>
+                <StackPanel>
+                  <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ManualInspectionCameraActive}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
+                <TextBlock Text="BOTTOM CAMERA / PART INSPECTION" Foreground="#A7D6FF" FontSize="13" FontWeight="Bold"/>
+                <WrapPanel Margin="0,2,0,4">
+                  <CheckBox Content="Show raw image" IsChecked="{Binding Machine.PartInspectionCaptureService.Profile.ShowOriginalImage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Shape detection" IsChecked="{Binding Machine.PartInspectionCaptureService.Profile.PerformShapeDetection, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Find rectangles (body strategy)" IsChecked="{Binding Machine.PartInspectionCaptureService.Profile.FindRectangles, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                </WrapPanel>
+                <WrapPanel Margin="0,0,0,4">
+                  <CheckBox Content="Apply threshold" IsChecked="{Binding Machine.PartInspectionCaptureService.Profile.ApplyThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Auto threshold (Otsu)" IsChecked="{Binding Machine.PartInspectionCaptureService.Profile.AutoThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                  <CheckBox Content="Invert" IsChecked="{Binding Machine.PartInspectionCaptureService.Profile.Invert, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Foreground="White" Margin="0,0,10,5"/>
+                </WrapPanel>
+                <Grid Margin="0,4,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="Threshold" VerticalAlignment="Center" Margin="0,0,7,0" FontSize="12"/>
+                  <Slider Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                          Value="{Binding Machine.PartInspectionCaptureService.Profile.PrimaryThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                    <Slider.Style><Style TargetType="Slider"><Style.Triggers>
+                      <DataTrigger Binding="{Binding Machine.PartInspectionCaptureService.Profile.AutoThreshold}" Value="True"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                      <DataTrigger Binding="{Binding Machine.PartInspectionCaptureService.Profile.ApplyThreshold}" Value="False"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                    </Style.Triggers></Style></Slider.Style>
+                  </Slider>
+                  <TextBlock Grid.Column="2" Text="{Binding Machine.PartInspectionCaptureService.Profile.PrimaryThreshold, StringFormat='{}{0}/100'}" Foreground="#A9D9FF" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock Text="Raw image shows camera input; disable it to inspect the detector's processed image. Tune only while the machine is stationary." Foreground="#D6E4F2" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                </StackPanel>
               </StackPanel>
             </Border>
           </StackPanel>

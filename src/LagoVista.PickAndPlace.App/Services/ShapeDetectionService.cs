@@ -722,7 +722,7 @@ namespace LagoVista.PickAndPlace.App.Services
                             // Only the supervised held-part SOT23 strategies use pin geometry.
                             // All other shapes, feeder pipelines and placement callbacks are unchanged.
                             if (heldPartPreview && componentExpectation.AsymmetricPinCount > 0 &&
-                                profile.PerformShapeDetection && profile.FindRectangles)
+                                profile.PerformShapeDetection)
                             {
                                 using (var pinBinary = new Image<Gray,byte>(size))
                                 using (var display = img.Clone())
