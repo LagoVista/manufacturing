@@ -38,6 +38,7 @@ namespace LagoVista.PickAndPlace.App.Services
         private double? _activeNozzleExpectedDiameterMm;
         private int? _activeNozzleHeadIndex;
         private readonly KnownLocationAutoThresholdGate _autoThresholdGate = new KnownLocationAutoThresholdGate();
+        private readonly AsymmetricPinInspection _pinInspection = new AsymmetricPinInspection();
         private VisionProfile _autoProfile;
         private object _autoGeometry;
 
@@ -718,6 +719,48 @@ namespace LagoVista.PickAndPlace.App.Services
                                     feederBarcodeVertical, _feederBarcodeTemporal)
                                 : null;
 
+                            // Only the supervised held-part SOT23 strategies use pin geometry.
+                            // All other shapes, feeder pipelines and placement callbacks are unchanged.
+                            if (heldPartPreview && componentExpectation.AsymmetricPinCount > 0 &&
+                                profile.PerformShapeDetection && profile.FindRectangles)
+                            {
+                                using (var pinBinary = new Image<Gray,byte>(size))
+                                using (var display = img.Clone())
+                                {
+                                    if (profile.ApplyThreshold || profile.AutoThreshold)
+                                        CvInvoke.Threshold(input,pinBinary,127,255,ThresholdType.Binary);
+                                    else
+                                        CvInvoke.Threshold(input,pinBinary,profile.PrimaryThreshold/100.0*255,255,ThresholdType.Binary);
+                                    var scale=camera.EffectivePixelsPerMM;
+                                    var pose=_pinInspection.Observe(pinBinary,scale,profile.TargetImageRadius,
+                                        componentExpectation,profile.StabilizationCount,_machineRepo.CurrentMachine.Busy,out var diagnostic);
+                                    if (!profile.ShowOriginalImage)
+                                        CvInvoke.CvtColor(pinBinary,display,ColorConversion.Gray2Bgr);
+                                    if(profile.ShowCrossHairs)
+                                        _imageHelper.DrawCrossHairs(new MVImage<IInputOutputArray>(display),camera,size);
+                                    DrawPocketLabel(display,size,$"SOT23-{componentExpectation.AsymmetricPinCount} | PIN PATTERN | IMAGE REFERENCE",0,new MCvScalar(255,255,255));
+                                    DrawPocketLabel(display,size,diagnostic,1,new MCvScalar(0,255,255));
+                                    if(pose!=null)
+                                    {
+                                        var ink=_pinInspection.Stable(profile.StabilizationCount) ? new MCvScalar(0,255,0) : new MCvScalar(0,255,255);
+                                        Point Pixel(double x,double y) => new Point((int)Math.Round(size.Width/2.0+x*scale),(int)Math.Round(size.Height/2.0+y*scale));
+                                        foreach(var pin in pose.Pins)
+                                            CvInvoke.Circle(display,Pixel(pin.X,pin.Y),Math.Max(3,(int)Math.Round(scale*0.23)),ink,1,LineType.AntiAlias);
+                                        var center=Pixel(pose.X,pose.Y);
+                                        var rad=pose.Angle*Math.PI/180;
+                                        var tip=Pixel(pose.X+Math.Cos(rad)*pose.Across*0.85,pose.Y+Math.Sin(rad)*pose.Across*0.85);
+                                        CvInvoke.Line(display,new Point(center.X-5,center.Y),new Point(center.X+5,center.Y),ink,1,LineType.AntiAlias);
+                                        CvInvoke.Line(display,new Point(center.X,center.Y-5),new Point(center.X,center.Y+5),ink,1,LineType.AntiAlias);
+                                        CvInvoke.Line(display,center,tip,ink,1,LineType.AntiAlias);
+                                        CvInvoke.Circle(display,tip,3,ink,-1,LineType.AntiAlias);
+                                        DrawPocketLabel(display,size,$"IMAGE DX {pose.X:+0.000;-0.000;0.000} DY {pose.Y:+0.000;-0.000;0.000} mm",2,ink);
+                                        DrawPocketLabel(display,size,$"DIRECTION {pose.Angle:F1} deg (2-pin to {componentExpectation.AsymmetricPinCount-2}-pin side)",3,ink);
+                                        DrawPocketLabel(display,size,$"PIN CENTERS {pose.Span:F2} x {pose.Across:F2} mm",4,ink);
+                                    }
+                                    return display.Clone();
+                                }
+                            }
+                            _pinInspection.Reset();
                             var output = camera.CurrentVisionProfile.ShowOriginalImage ? raw : (IInputOutputArray)input;
 
                             if (camera.CurrentVisionProfile.PerformShapeDetection && !feederBarcodeMode)
@@ -901,6 +944,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 }
                 Debug.WriteLine(ex.Message);
                 Debug.WriteLine(ex.StackTrace);
+                if (componentExpectation?.AsymmetricPinCount > 0) _pinInspection.Reset();
                 // Keep the held-part workbench live on a failed processing
                 // frame instead of flashing the generic error placeholder.
                 if (camera?.CameraType?.Value == CameraTypes.PartInspection &&
@@ -1159,6 +1203,7 @@ namespace LagoVista.PickAndPlace.App.Services
 
         public void Reset()
         {
+            _pinInspection.Reset();
             _feederBarcode = null;
             _feederBarcodeVertical = null;
             _feederBarcodeTemporal.Reset();

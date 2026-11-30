@@ -279,7 +279,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             ComponentRectangleExpectation expectation = null;
             if (enabled && package != null && BoardRigidTransform.Finite(package.Length) &&
                 BoardRigidTransform.Finite(package.Width) && package.Length > 0 && package.Width > 0)
-                expectation = new ComponentRectangleExpectation(Convert.ToString(package.Id), package.Length, package.Width);
+                expectation = ComponentRectangleExpectation.ForInspection(Convert.ToString(package.Id), package.Key, package.Length, package.Width);
             capture.SetComponentRectangleExpectation(expectation);
         }
 

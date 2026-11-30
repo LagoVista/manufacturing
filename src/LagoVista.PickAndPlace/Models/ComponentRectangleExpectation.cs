@@ -12,6 +12,14 @@ namespace LagoVista.PickAndPlace.Models
         public double ShortMm { get; }
         public string PackageId { get; }
         public bool IsPocket { get; private set; }
+        // Runtime strategy selection, not a saved optical profile.
+        public int AsymmetricPinCount { get; private set; }
+        public static ComponentRectangleExpectation ForInspection(string packageId, string packageKey, double length, double width)
+        {
+            var result = new ComponentRectangleExpectation(packageId, length, width);
+            result.AsymmetricPinCount = AsymmetricPinPattern.PinCountForPackage(packageKey);
+            return result;
+        }
         public bool IsProvisional { get; private set; }
         public string TargetLabel => IsPocket ? (IsProvisional ? "POCKET ESTIMATE" : "POCKET") : "BODY";
 
