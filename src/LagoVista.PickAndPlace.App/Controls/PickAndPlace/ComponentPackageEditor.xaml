@@ -43,6 +43,23 @@
             <TextBlock Style="{StaticResource label}" Text="Check Part Alignment in Feeder"></TextBlock>
             <CheckBox IsChecked="{Binding CurrentComponentPackage.CheckInFeeder}" VerticalAlignment="Center" FontSize="24" />
         </StackPanel>
+        <StackPanel Margin="0,10,0,0">
+            <TextBlock Style="{StaticResource label}" Text="Part Inspection Profile"/>
+            <TextBlock Text="{Binding CurrentComponentPackage.PartInspectionVisionProfile.Name, TargetNullValue='Use camera Part Inspection profile', FallbackValue='Use camera Part Inspection profile'}"/>
+            <Button Content="Clear custom inspection profile" HorizontalAlignment="Left" Padding="8,4"
+                    Margin="0,4,0,0" Click="ClearInspectionProfile_Click"
+                    ToolTip="Remove only the package inspection override. Save Package to persist; reload the part before inspection.">
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CurrentComponentPackage.PartInspectionVisionProfile}" Value="{x:Null}">
+                                <Setter Property="IsEnabled" Value="False"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </StackPanel>
         <TextBlock Margin="0,10,0,4" Style="{StaticResource label}" Text="Tape Pitch Override"></TextBlock>
         <ui:MaskingTextBox HorizontalAlignment="Left" UnitType="Size" Text="{Binding CurrentComponentPackage.CustomTapePitch}" Width="120" ></ui:MaskingTextBox>
     </StackPanel>

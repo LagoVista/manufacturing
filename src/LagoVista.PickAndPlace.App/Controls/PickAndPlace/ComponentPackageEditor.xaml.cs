@@ -24,6 +24,18 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
     /// </summary>
     public partial class ComponentPackageEditor : UserControl
     {
+        private void ClearInspectionProfile_Click(object sender, RoutedEventArgs e)
+        {
+            var package = (DataContext as LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace.IFeederViewModel)?.CurrentComponentPackage
+                ?? (DataContext as LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace.IJobManagementViewModel)?.CurrentComponentPackage;
+            if (package?.PartInspectionVisionProfile == null) return;
+            if (MessageBox.Show(Window.GetWindow(this),
+                $"Clear the custom part inspection profile for {package.Name}? This affects every component using this package. Save Package to persist.",
+                "Clear inspection profile", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            package.PartInspectionVisionProfile = null;
+        }
+
         public ComponentPackageEditor()
         {
             InitializeComponent();
