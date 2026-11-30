@@ -1,5 +1,6 @@
 using LagoVista.PickAndPlace.Interfaces.ViewModels.PickAndPlace;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
@@ -23,14 +24,33 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
         {
             if (_started) return;
             _started = true;
-            if (Procedure != null)
-                await Procedure.StartFeederCalibrationFlowAsync();
+            await RunCalibrationAsync();
         }
 
         private async void RunAgain_Click(object sender, RoutedEventArgs e)
         {
+            await RunCalibrationAsync();
+        }
+
+        private async Task RunCalibrationAsync()
+        {
             if (Procedure == null || Procedure.FeederFlowRunning) return;
-            await Procedure.StartFeederCalibrationFlowAsync();
+            // The progress window itself is modeless. Preserve the previous
+            // modal exclusion of manual controls while this sequence owns
+            // the machine; release it immediately when the sequence stops.
+            var owner = Owner;
+            var wasEnabled = owner?.IsEnabled == true;
+            try
+            {
+                if (wasEnabled)
+                    owner.IsEnabled = false;
+                await Procedure.StartFeederCalibrationFlowAsync();
+            }
+            finally
+            {
+                if (wasEnabled)
+                    owner.IsEnabled = true;
+            }
         }
 
         private void Close_Click(object sender, RoutedEventArgs e)
@@ -41,7 +61,7 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
-            // Closing a modal is never an emergency stop or cancellation of
+            // Closing the progress window is never an emergency stop or cancellation of
             // already queued physical motion. Keep the view until stopped.
             if (Procedure?.FeederFlowRunning == true)
                 e.Cancel = true;

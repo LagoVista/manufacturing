@@ -79,12 +79,25 @@ namespace LagoVista.PickAndPlace.App.Controls.PickAndPlace
                 return;
             }
 
+            // One progress window per workbench. Modeless presentation allows
+            // inspection/repositioning after the run without a nested modal loop.
+            var existing = Application.Current.Windows.OfType<FeederCalibrationProgressWindow>()
+                .FirstOrDefault(w => w.IsVisible && ReferenceEquals(w.DataContext, vm));
+            if (existing != null)
+            {
+                if (existing.WindowState == WindowState.Minimized)
+                    existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+            if (vm.FeederFlowRunning)
+                return;
             var dialog = new FeederCalibrationProgressWindow
             {
                 DataContext = vm,
                 Owner = Window.GetWindow(this)
             };
-            dialog.ShowDialog();
+            dialog.Show();
         }
     }
 }

@@ -1250,17 +1250,22 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         // Unknown occupancy is a human decision, not a missing
                         // pocket. Require fresh centered geometry before and
                         // after asking; no movement while waiting for the answer.
+                        if (!geometrySeen)
+                            return Block($"Pocket {_pocketIndex}: no stable pocket geometry within {PocketCalibrationObservation.DetectionTimeoutMs / 1000} seconds. Occupancy prompt not opened; saved index unchanged.");
                         var atPrompt = await ReadSettledPositionAsync(token);
                         illumination.ThrowIfInvalid();
-                        if (!geometrySeen || !atPrompt.Successful || !PocketContextReady(out reason) ||
-                            Current.Status != MachineOperationRunStatus.Running ||
-                            BoardRigidTransform.Distance(atPrompt.Result, before.Result) > 0.02 ||
-                            !PocketCalibrationObservation.TryTarget(capture.LatestPocketCalibration,
+                        if (!atPrompt.Successful)
+                            return Block("Position readback before occupancy prompt failed: " + atPrompt.ErrorMessage);
+                        if (!PocketContextReady(out reason) || Current.Status != MachineOperationRunStatus.Running ||
+                            BoardRigidTransform.Distance(atPrompt.Result, before.Result) > 0.02)
+                            return Block(reason ?? "Machine context or position changed before occupancy prompt.");
+                        if (!PocketCalibrationObservation.TryTarget(capture.LatestPocketCalibration,
                                 epoch, settled, DateTimeOffset.UtcNow, _pocketCameraId, _pocketProfileKey,
                                 _pocketCameraScale, profile.StabilizationCount, atPrompt.Result, approach,
-                                area, out _, out var promptResidual) ||
-                            promptResidual > PocketCalibrationObservation.CenterToleranceMm)
-                            return Block($"Pocket {_pocketIndex}: no stable centered pocket geometry. Search stopped; saved index unchanged.");
+                                area, out _, out var promptResidual))
+                            return Block($"Pocket {_pocketIndex}: pocket geometry was seen but fresh verification was lost before the occupancy prompt. Saved index unchanged.");
+                        if (promptResidual > PocketCalibrationObservation.CenterToleranceMm)
+                            return Block($"Pocket {_pocketIndex}: pocket geometry found but not centered (residual {promptResidual:F3} mm). Occupancy prompt not opened; saved index unchanged.");
                         StatusText = $"Pocket {_pocketIndex}: occupancy uncertain; waiting for operator Yes / No - Advance / No - Abort.";
                         Signal();
                         decision = await TapePocketPresence.ConfirmUnknownAtPocketAsync(true,

@@ -223,3 +223,7 @@ The WPF pocket confirmation prefers the visible running strip or automatic calib
 ### Pocket detection timing
 
 Both automatic and strip feeder calibration use the same four-second pocket detection budget per acquisition attempt. Automatic feeder appearance sampling remains at 1.2 seconds after centering; strip feeder occupancy shares its four-second acquisition window. A bounded centering correction can initiate a fresh acquisition. Motion, serial, illumination, and operator confirmation timeouts are unchanged.
+
+### Modeless strip calibration progress
+
+The strip calibration progress window uses Show() rather than ShowDialog(), with a single window per workbench. During active calibration the owner is temporarily disabled to preserve the prior exclusion of manual controls; when calibration completes or fails it is immediately re-enabled. The shared confirmation remains an owned modal dialog. Pocket failures now distinguish no stable geometry, lost fresh geometry, not centered, and failed position/context readback before prompting. Unknown occupancy with verified geometry continues to prompt; missing geometry still stops. Windows acceptance pending.
