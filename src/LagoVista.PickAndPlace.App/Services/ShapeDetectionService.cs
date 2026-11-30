@@ -826,7 +826,7 @@ namespace LagoVista.PickAndPlace.App.Services
         private void DrawKnownLocationManualThreshold(IInputOutputArray image, MachineCamera camera, Size size)
         {
             var p = camera.CurrentVisionProfile;
-            if (camera.CameraType?.Value != CameraTypes.Position || !CircleAutoThresholdProfiles.IsSupported(p.Key))
+            if (camera.CameraType?.Value != CameraTypes.Position || !CircleAutoThresholdProfiles.UsesDedicatedCirclePipeline(p.Key))
                 return;
             var label = p.ApplyThreshold
                 ? $"MANUAL THRESHOLD {p.PrimaryThreshold / 100.0 * 255:F0}/255 ({p.PrimaryThreshold}/100)"
