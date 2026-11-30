@@ -102,6 +102,25 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(scan.FeederId, Is.EqualTo(0x0001));
         }
 
+        [TestCase(0.0)]
+        [TestCase(0.20)]
+        [TestCase(-0.20)]
+        public void RepeatedZeroSymbolsDoNotShiftRegistrationByOneBar(double positionError)
+        {
+            var marker = MakePrintedMarker(new[] { 250, 60, 50, 50, 50, 50, 50, 50, 75, 100, 25 });
+            var scan = new FeederBarcodeScan();
+            scan.AddCapture(Frame(marker, 0), 0, 100);
+            for (var offset = 300; offset <= 900; offset += 300)
+            {
+                scan.AddCapture(Frame(marker, offset), offset / 100.0 + positionError, 100);
+                Assert.That(scan.LastRegistrationCorrectionMm, Is.EqualTo(-positionError).Within(0.02),
+                    scan.LastCaptureDetails);
+            }
+            Assert.That(scan.ObservedBars, Is.EqualTo(11), scan.Status);
+            Assert.That(scan.IsComplete, Is.True, scan.Status);
+            Assert.That(scan.FeederId, Is.EqualTo(0x0001));
+        }
+
         [Test]
         public void ConflictingSymbolVotesWithoutMajorityCannotVerify()
         {
@@ -217,7 +236,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             Assert.That(scan.IsComplete, Is.False);
             Assert.That(scan.FeederId, Is.Null);
             Assert.That(scan.Status, Does.Contain("CHECK FAILED"));
-            Assert.That(scan.Status, Does.Contain("check bar 2.00x, expected 1.00x"));
+            Assert.That(scan.Status, Does.Contain("check bar 2.00x, expected 1.50x"));
             Assert.That(scan.Status, Does.Contain("all bar widths [1:5.00x"));
         }
 

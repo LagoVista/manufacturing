@@ -213,6 +213,7 @@ namespace LagoVista.PickAndPlace.Models
             bestCorrectionMm = 0;
             bestMatchCount = 0;
             var bestError = double.MaxValue;
+            var bestNearNominal = false;
 
             foreach (var sample in incoming)
             {
@@ -248,13 +249,23 @@ namespace LagoVista.PickAndPlace.Models
                         error += Math.Abs(match.CenterMm - candidate.CenterMm - correction);
                     }
 
-                    // Prefer the strongest actual overlap, breaking ties by
-                    // residual and smallest correction. The best correction is
-                    // applied only after two independent matches are found.
+                    if (matches < MinimumMatchingBars)
+                        continue;
+
+                    // Repeated symbols (e.g. the zeros in 0001) can appear
+                    // to match MORE bars after shifting one entire bar pitch.
+                    // Prefer a verified overlap within the existing coordinate
+                    // tolerance of the reported position over such a large jump.
+                    // When no near-nominal overlap exists, retain the existing
+                    // strongest-overlap recovery for larger position errors.
+                    var nearNominal = Math.Abs(correction) < DuplicateCenterToleranceMm;
                     var score = error + Math.Abs(correction) * 0.001;
-                    if (matches > bestMatchCount ||
-                        (matches == bestMatchCount && score < bestError))
+                    if ((nearNominal && !bestNearNominal) ||
+                        (nearNominal == bestNearNominal &&
+                            (matches > bestMatchCount ||
+                             (matches == bestMatchCount && score < bestError))))
                     {
+                        bestNearNominal = nearNominal;
                         bestMatchCount = matches;
                         bestCorrectionMm = correction;
                         bestError = score;
