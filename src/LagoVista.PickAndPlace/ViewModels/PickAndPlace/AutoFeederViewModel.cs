@@ -1548,7 +1548,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         PlacementStatus=attempt==0?"Acquiring fresh stable pocket geometry.":"Verifying pocket after correction.";
                         var clock=System.Diagnostics.Stopwatch.StartNew();
                         PocketCalibrationObservation observation=null;
-                        while(clock.ElapsedMilliseconds<7000)
+                        while(clock.ElapsedMilliseconds<PocketCalibrationObservation.DetectionTimeoutMs)
                         {
                             Check(); light.ThrowIfInvalid();
                             var latest=capture.LatestPocketCalibration;

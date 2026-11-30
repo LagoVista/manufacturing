@@ -219,3 +219,7 @@ The shared occupancy prompt offers Yes (occupied), No - Advance (empty; continue
 ### Nested calibration prompt ownership
 
 The WPF pocket confirmation prefers the visible running strip or automatic calibration window as its owner, even if the application is not currently active. Only the short-lived confirmation dialog is topmost and activates when loaded. The strip progress window also projects the runner's live pocket status, including waiting for operator input. The existing modal calibration remains open; generic popups are unaffected. Windows acceptance pending.
+
+### Pocket detection timing
+
+Both automatic and strip feeder calibration use the same four-second pocket detection budget per acquisition attempt. Automatic feeder appearance sampling remains at 1.2 seconds after centering; strip feeder occupancy shares its four-second acquisition window. A bounded centering correction can initiate a fresh acquisition. Motion, serial, illumination, and operator confirmation timeouts are unchanged.

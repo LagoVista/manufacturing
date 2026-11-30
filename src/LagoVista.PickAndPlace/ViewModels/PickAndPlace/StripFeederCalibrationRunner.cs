@@ -1169,7 +1169,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     var geometrySeen = false;
                     var correctionSent = false;
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    while (watch.ElapsedMilliseconds < 7000)
+                    while (watch.ElapsedMilliseconds < PocketCalibrationObservation.DetectionTimeoutMs)
                     {
                         token.ThrowIfCancellationRequested();
                         illumination.ThrowIfInvalid();

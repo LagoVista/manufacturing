@@ -26,6 +26,8 @@ namespace LagoVista.PickAndPlace.Models
         public ComponentRectangleExpectation Expectation { get; }
         public double[] Appearance { get; }
 
+        // Shared supervised pocket detection budget per acquisition attempt.
+        public const int DetectionTimeoutMs = 4000;
         public const double CenterToleranceMm = 0.075;
         public const double MaxCorrectionMm = 1.0;
         public static bool TryTarget(PocketCalibrationObservation observation, long epoch,
