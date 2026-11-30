@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
 
 namespace LagoVista.PickAndPlace.Models
 {
@@ -330,7 +331,13 @@ namespace LagoVista.PickAndPlace.Models
             var expectedCheck = CalculateCheckSymbol(candidateId);
             if (check.Value != expectedCheck)
             {
-                Status = $"CHECK FAILED: ID {candidateId:X4}, check {check.Value}, expected {expectedCheck}.";
+                var measuredWidths = String.Join(", ", ordered.Select((bar, index) =>
+                    $"{index + 1}:{bar.WidthUnits.ToString("F2", CultureInfo.InvariantCulture)}x"));
+                var expectedCheckWidth = FeederBarcodeSignal.DataBarUnits[expectedCheck];
+                Status = $"CHECK FAILED: ID {candidateId:X4}, check {check.Value}, expected {expectedCheck}; " +
+                    $"check bar {ordered[9].WidthUnits.ToString("F2", CultureInfo.InvariantCulture)}x, " +
+                    $"expected {expectedCheckWidth.ToString("F2", CultureInfo.InvariantCulture)}x; " +
+                    $"all bar widths [{measuredWidths}].";
                 return;
             }
 
