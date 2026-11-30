@@ -49,6 +49,13 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         private readonly Func<InvokeResult<Point2D<double>>> _resolveFirstTapeHole;
         private readonly Func<double> _getTapePitch;
         private readonly Func<int, InvokeResult<Point2D<double>>> _resolvePocket;
+        private readonly Func<PocketAppearanceReference> _resolveAppearance;
+        private int? _searchIndex;
+        private int? _savedCurrentIndex;
+        private int? _lastVerifiedEmpty;
+        private string _lastEmptyProof;
+        private string _pocketPresenceContext;
+        private int ExpectedCurrentIndex => _savedCurrentIndex ?? (Current.Target.StartingPartIndex ?? 0);
         private readonly Func<StripFeeder, Task<InvokeResult>> _saveFeeder;
         private readonly Func<bool> _contextIsCurrent;
         private readonly MachineOperationSession _session;
@@ -165,6 +172,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             Func<int, InvokeResult<Point2D<double>>> resolvePocket,
             Func<StripFeeder, Task<InvokeResult>> saveFeeder,
             Func<bool> contextIsCurrent,
+            Func<PocketAppearanceReference> resolveAppearance,
             StripFeederCalibrationScope scope = StripFeederCalibrationScope.Full)
         {
             _machine = machine ?? throw new ArgumentNullException(nameof(machine));
@@ -175,6 +183,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _resolveFirstTapeHole = resolveFirstTapeHole ?? throw new ArgumentNullException(nameof(resolveFirstTapeHole));
             _getTapePitch = getTapePitch ?? throw new ArgumentNullException(nameof(getTapePitch));
             _resolvePocket = resolvePocket ?? throw new ArgumentNullException(nameof(resolvePocket));
+            _resolveAppearance = resolveAppearance ?? throw new ArgumentNullException(nameof(resolveAppearance));
             _saveFeeder = saveFeeder ?? throw new ArgumentNullException(nameof(saveFeeder));
             _contextIsCurrent = contextIsCurrent ?? throw new ArgumentNullException(nameof(contextIsCurrent));
             _scope = scope;
@@ -191,7 +200,7 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             _session = new MachineOperationSession(
                 StripFeederProcedureDefinition.CreateForScope(
-                    scope, scope != StripFeederCalibrationScope.InstalledTape || row.CurrentPartIndex > 1),
+                    scope, row.CurrentPartIndex > 1),
                 new MachineOperationTarget
                 {
                     MachineId = machine.Settings?.Id.ToString(),
@@ -345,6 +354,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             {
                 _approachedPocketStep = null;
                 _pocketTarget = null;
+                if (Current.ActiveStepKey == "verify-current-part")
+                {
+                    _searchIndex = null;
+                    _lastVerifiedEmpty = null;
+                    _lastEmptyProof = null;
+                }
             }
             StatusText = "Retry is ready. Press the primary action to repeat only this step.";
             Signal();
@@ -948,24 +963,34 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
         }
 
 
-        // Camera moves and visual confirmation are separate operator actions.
-        // Neither action picks a component or updates inventory/CurrentPartIndex.
+        // Search uses the row's logical feed index, not a physical direction.
+        // Only fresh, verified empty geometry may advance a candidate index.
         private async Task<MachineOperationActionResult> AdvancePocketAsync(
             bool previous, CancellationToken token)
         {
             if (!ReadyForAction(false, false, out var reason))
                 return Block(reason);
-            if (_row.CurrentPartIndex != (Current.Target.StartingPartIndex ?? 0))
+            if (_row.CurrentPartIndex != ExpectedCurrentIndex)
                 return Block("Feeder row current-part index changed. Restart calibration.");
+
+            if (previous && _lastVerifiedEmpty == ExpectedCurrentIndex - 1)
+            {
+                RecordPocketProof("verify-previous-empty", _lastEmptyProof, false);
+                _session.CompleteActiveStep("verify-previous-empty", DateTimeOffset.UtcNow);
+                StatusText = "Previous pocket already verified empty during search.";
+                Signal();
+                return Result(true);
+            }
+
             if (!FeederPocketVerificationMath.TryGetInspectionIndex(
-                    (Current.Target.StartingPartIndex ?? 0), _row.PartCapacity, previous, out var index))
-                return Block(previous
-                    ? "Part 1 has no preceding pocket; no move sent."
-                    : "Current part index is outside feeder capacity.");
+                    ExpectedCurrentIndex, _row.PartCapacity, previous, out var index))
+                return Block("Pocket index is outside feeder capacity.");
+            if (!previous)
+                index = _searchIndex ?? index;
 
             var key = previous ? "verify-previous-empty" : "verify-current-part";
             return _approachedPocketStep == key
-                ? await VerifyPocketFromFreshRectanglesAsync(previous, token)
+                ? await VerifyPocketAsync(previous, token)
                 : await MoveToPocketAsync(previous, index, token);
         }
 
@@ -983,7 +1008,9 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             _pocketCameraId = capture.Camera.Id.ToString();
             _pocketCameraScale = capture.Camera.EffectivePixelsPerMM;
             _pocketProfileKey = capture.Profile.Key;
-            if (!IsPartInTapeProfile(_pocketProfileKey) ||
+            var appearance = _resolveAppearance();
+            _pocketPresenceContext = appearance?.Context;
+            if (String.IsNullOrWhiteSpace(_pocketPresenceContext) || !IsPartInTapeProfile(_pocketProfileKey) ||
                 !capture.Profile.PerformShapeDetection ||
                 !capture.Profile.FindRectangles)
                 return Block("Pocket inspection requires the active part-in-tape profile with rectangle detection enabled.");
@@ -1042,8 +1069,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             });
             MeasurementText = $"Pocket {index}: X {actual.Result.X:F3}, Y {actual.Result.Y:F3} mm";
             StatusText = previous
-                ? "Camera arrived. Observing fresh frames for a sustained EMPTY result without rectangles."
-                : "Camera arrived. Waiting for a stabilized, centered component rectangle.";
+                ? "Camera arrived. Verifying preceding pocket geometry and appearance."
+                : "Camera arrived. Verifying pocket geometry and learned appearance.";
             Signal();
             return Result(true);
         }
@@ -1053,134 +1080,197 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             key == VisionProfile.VisionProfile_PartInBlackTape ||
             key == VisionProfile.VisionProfile_PartInClearTape;
 
-        /// <summary>
-        /// Confirms the occupied/current and empty/previous pockets using only
-        /// the existing position camera's rectangle detector. A green rectangle
-        /// is stabilized+centered under the active profile; an empty pocket
-        /// requires many fresh, successfully processed frames without ANY
-        /// detected rectangles. No pick or feeder-index mutation is performed.
-        /// </summary>
-        private async Task<MachineOperationActionResult> VerifyPocketFromFreshRectanglesAsync(
+        private void RecordPocketProof(string key, string proof, bool saved)
+        {
+            _session.RecordEvidence(new MachineOperationEvidence
+            {
+                RunId = Current.RunId,
+                StepKey = key,
+                Name = saved ? "Verified and saved current pocket index" : "Verified pocket geometry and appearance",
+                Value = proof,
+                Source = "Position camera / shared pocket geometry and learned appearance",
+                Verification = MachineOperationVerificationKind.VisionVerified,
+                Saved = saved,
+                CapturedAtUtc = DateTimeOffset.UtcNow,
+                VisionProfileKey = _pocketProfileKey,
+                PixelsPerMm = _pocketCameraScale
+            });
+        }
+
+        private async Task<MachineOperationActionResult> VerifyPocketAsync(
             bool previous, CancellationToken token)
         {
             if (!PocketContextReady(out var reason) || _pocketTarget == null)
-                return Block(reason ?? "Pocket camera observation is stale; repeat approach.");
-
+                return Block(reason ?? "Pocket context changed.");
             var capture = _machine.PositionImageCaptureService;
-            if (capture?.Profile == null || !IsPartInTapeProfile(_pocketProfileKey) ||
-                !capture.Profile.PerformShapeDetection || !capture.Profile.FindRectangles)
-                return Block("The part-in-tape rectangle detector is not enabled for the selected camera profile.");
+            var profile = capture.Profile;
+            var approach = _pocketTarget;
+            var area = _machine.Settings.WorkAreaSize;
+            var reference = _resolveAppearance();
+            var ready = await capture.EnsureCaptureReadyAsync();
+            if (!ready.Successful)
+                return Block(ready.ErrorMessage ?? "Camera not ready.");
 
-            token.ThrowIfCancellationRequested();
-            var actual = await _machine.GetCurrentLocationAsync(5000);
-            if (!actual.Successful ||
-                !FeederOriginCalibrationMath.SamePosition(actual.Result, _pocketTarget, 0.1))
-                return Block("Machine moved after reaching pocket. Cannot verify presence or absence.");
-
-            var settled = await WaitForSerialQuietAsync(token);
-            if (!settled.Successful || !PocketContextReady(out reason) ||
-                Current.Status != MachineOperationRunStatus.Running)
-                return Block(reason ?? "Camera or machine changed before pocket inspection.");
-
-            // Stale detection history from earlier pockets is never evidence.
-            // Snapshot the monotonic camera frame counter, then clear detector
-            // history, requiring all future evidence to come from NEW frames.
-            await using var illumination = await _machine.BeginTopCameraAcquisitionAsync(8000, token);
-            var baselineId = capture.LatestRectangleFrame?.FrameId ?? 0;
-            capture.ResetDetections();
-            var start = DateTimeOffset.UtcNow;
-            PocketRectangleFrameObservation last = null;
-
-            for (var poll = 0; poll < 65; poll++)
+            PocketPresenceDecision decision = PocketPresenceDecision.Ambiguous;
+            Point2D<double> measured = null;
+            await using (var illumination = await _machine.BeginTopCameraAcquisitionAsync(30000, token))
             {
-                token.ThrowIfCancellationRequested();
-                if (!PocketContextReady(out reason) ||
-                    Current.Status != MachineOperationRunStatus.Running)
-                    return Block(reason ?? "Pocket machine/feeder/vision context changed during observation.");
-
-                var now = DateTimeOffset.UtcNow;
-                last = capture.LatestRectangleFrame;
-                var decision = PocketPresenceObservationPolicy.Evaluate(
-                    last, baselineId, start, now, _pocketCameraId,
-                    _pocketProfileKey, capture.Profile.StabilizationCount);
-
-                if (decision == PocketPresenceDecision.CameraUnavailable)
-                    return Block("Part-in-tape camera frames are stale, invalid or from the wrong camera/profile.");
-                if (decision == PocketPresenceDecision.Ambiguous)
-                    return Block("More than one stable centered rectangle detected in a single pocket. Cannot classify safely.");
-
-                if (decision == PocketPresenceDecision.Present ||
-                    decision == PocketPresenceDecision.Empty)
+                // Same fresh geometry, correction bounds and three-frame
+                // appearance consensus used by the automatic feeder workbench.
+                for (var attempt = 0; attempt < 2; attempt++)
                 {
-                    if (previous && decision == PocketPresenceDecision.Present)
-                        return Block("PREVIOUS POCKET NOT EMPTY: stabilized component rectangle detected. Check tape position.");
-                    if (!previous && decision == PocketPresenceDecision.Empty)
-                        return Block("CURRENT PART MISSING: no component rectangle in the fresh camera observation window.");
-
-                    illumination.ThrowIfInvalid();
-                    await illumination.DisposeAsync();
-                    var measured = await _machine.GetCurrentLocationAsync(5000);
-                    if (!measured.Successful ||
-                        !FeederOriginCalibrationMath.SamePosition(measured.Result, _pocketTarget, 0.1) ||
-                        !PocketContextReady(out reason) ||
-                        Current.Status != MachineOperationRunStatus.Running)
-                        return Block(reason ?? "Machine moved or context changed while verifying pocket evidence.");
-
-                    var key = previous ? "verify-previous-empty" : "verify-current-part";
-                    var observedAt = DateTimeOffset.UtcNow;
-                    var proof = previous
-                        ? $"EMPTY: {last.FrameId - baselineId} fresh processed frames; no rectangle; " +
-                          $"index {_pocketIndex}; X {measured.Result.X:F3}, Y {measured.Result.Y:F3}"
-                        : $"PRESENT: stabilized centered rectangle; observations {last.StableCenteredFoundCount}; " +
-                          $"size {last.CenteredWidthMm:F2} x {last.CenteredHeightMm:F2} mm; " +
-                          $"offset X {last.CenteredOffsetXmm:+0.00;-0.00;0.00}, Y {last.CenteredOffsetYmm:+0.00;-0.00;0.00} mm; index {_pocketIndex}";
-
-                    _session.RecordEvidence(new MachineOperationEvidence
+                    var idle = await WaitForSerialQuietAsync(token);
+                    if (!idle.Successful || !PocketContextReady(out reason))
+                        return Block(reason ?? "Machine did not settle for pocket inspection.");
+                    await Task.Delay(500, token);
+                    var before = await _machine.GetCurrentLocationAsync(5000);
+                    if (!before.Successful || !PocketContextReady(out reason) ||
+                        !BoardRigidTransform.InWorkArea(before.Result, area) ||
+                        BoardRigidTransform.Distance(before.Result, approach) > PocketCalibrationObservation.MaxCorrectionMm)
+                        return Block(reason ?? "Camera is not at the intended pocket.");
+                    var settled = DateTimeOffset.UtcNow;
+                    var epoch = capture.BeginPocketCalibrationObservation();
+                    var tracker = new LivePocketPresenceTracker();
+                    DateTimeOffset lastAt = default;
+                    var geometrySeen = false;
+                    var correctionSent = false;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    while (watch.ElapsedMilliseconds < 7000)
                     {
-                        RunId = Current.RunId,
-                        StepKey = key,
-                        Name = previous ? "Vision verified EMPTY pocket" : "Vision verified PRESENT component",
-                        Value = proof,
-                        Unit = "mm",
-                        Source = "Position camera / existing part-in-tape rectangle detector; fresh frames",
-                        Verification = MachineOperationVerificationKind.VisionVerified,
-                        CapturedAtUtc = observedAt,
-                        VisionProfileKey = _pocketProfileKey,
-                        PixelsPerMm = _pocketCameraScale
-                    });
-                    _session.CompleteActiveStep(key, observedAt);
-                    _approachedPocketStep = null;
-                    _pocketTarget = null;
-                    MeasurementText = proof;
-                    StatusText = previous
-                        ? "Installed tape checks passed. Verified preceding pocket EMPTY by vision."
-                        : _row.CurrentPartIndex == 1
-                            ? "Verified current component PRESENT by vision. Previous-pocket check is not applicable at pocket 1."
-                            : "Verified current component PRESENT by vision. Next: preceding pocket EMPTY check.";
-                    Signal();
-                    return Result(true);
+                        token.ThrowIfCancellationRequested();
+                        illumination.ThrowIfInvalid();
+                        if (!PocketContextReady(out reason) || Current.Status != MachineOperationRunStatus.Running ||
+                            !ReferenceEquals(profile, capture.Profile))
+                            return Block(reason ?? "Pocket context changed during inspection.");
+                        var frame = capture.LatestPocketCalibration;
+                        var now = DateTimeOffset.UtcNow;
+                        if (PocketCalibrationObservation.TryTarget(frame, epoch, settled, now,
+                            _pocketCameraId, _pocketProfileKey, _pocketCameraScale, profile.StabilizationCount,
+                            before.Result, approach, area, out var target, out var residual))
+                        {
+                            geometrySeen = true;
+                            if (residual > PocketCalibrationObservation.CenterToleranceMm)
+                            {
+                                if (attempt != 0)
+                                    return Block("Pocket did not center after one bounded correction.");
+                                var actual = await _machine.GetCurrentLocationAsync(5000);
+                                illumination.ThrowIfInvalid();
+                                if (!actual.Successful || !PocketContextReady(out reason) ||
+                                    Current.Status != MachineOperationRunStatus.Running ||
+                                    BoardRigidTransform.Distance(actual.Result, before.Result) > 0.02 ||
+                                    !PocketCalibrationObservation.TryTarget(capture.LatestPocketCalibration,
+                                        epoch, settled, DateTimeOffset.UtcNow, _pocketCameraId, _pocketProfileKey,
+                                        _pocketCameraScale, profile.StabilizationCount, actual.Result, approach,
+                                        area, out var freshTarget, out _) ||
+                                    BoardRigidTransform.Distance(target, freshTarget) > 0.075)
+                                    return Block(reason ?? "Pocket observation changed before correction.");
+                                _machine.GotoPoint(freshTarget);
+                                var moved = await WaitForMotionAndSerialIdleAsync(30000, token);
+                                if (!moved.Successful)
+                                    return Block("Pocket correction failed: " + moved.ErrorMessage);
+                                correctionSent = true;
+                                break;
+                            }
+                            if (frame.CapturedAtUtc > lastAt && TapePocketPresence.Valid(frame.Appearance))
+                            {
+                                lastAt = frame.CapturedAtUtc;
+                                decision = tracker.Observe(frame, now, reference.Context, reference.Occupied, reference.Empty);
+                                if (decision == PocketPresenceDecision.Present || decision == PocketPresenceDecision.Empty)
+                                {
+                                    var readback = await _machine.GetCurrentLocationAsync(5000);
+                                    illumination.ThrowIfInvalid();
+                                    if (!readback.Successful || !PocketContextReady(out reason) ||
+                                        Current.Status != MachineOperationRunStatus.Running ||
+                                        BoardRigidTransform.Distance(readback.Result, before.Result) > 0.02 ||
+                                        !PocketCalibrationObservation.TryTarget(capture.LatestPocketCalibration,
+                                            epoch, settled, DateTimeOffset.UtcNow, _pocketCameraId, _pocketProfileKey,
+                                            _pocketCameraScale, profile.StabilizationCount, readback.Result, approach,
+                                            area, out _, out var finalResidual) ||
+                                        finalResidual > PocketCalibrationObservation.CenterToleranceMm)
+                                        return Block(reason ?? "Pocket evidence changed before verification.");
+                                    measured = readback.Result;
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // No stale or dropout-bridged consensus may authorize a move.
+                            tracker.Reset();
+                        }
+                        await Task.Delay(50, token);
+                    }
+                    if (correctionSent)
+                        continue;
+                    if (measured == null)
+                        return Block(geometrySeen
+                            ? $"Pocket {_pocketIndex}: occupancy unknown. Teach compatible occupied and empty references; saved index unchanged."
+                            : $"Pocket {_pocketIndex}: no stable pocket geometry found. Search stopped; saved index unchanged.");
+                    break;
                 }
-
-                await Task.Delay(100, token);
+                illumination.ThrowIfInvalid();
             }
 
-            var count = last == null ? 0 : Math.Max(0, last.FrameId - baselineId);
-            return Block($"Pocket inspection was inconclusive after 6.5 seconds and {count} fresh frames. " +
-                (last == null || count == 0
-                    ? "Camera did not produce fresh processed rectangle-detection frames."
-                    : last.LastRectangleFrameId > baselineId
-                        ? "Rectangle candidates appeared but did not stabilize centered; cannot claim EMPTY or PRESENT."
-                        : "Not enough validated camera evidence to establish the expected pocket state.") +
-                " Inspect camera and profile, then Reset.");
+            if (measured == null || !PocketContextReady(out reason) ||
+                Current.Status != MachineOperationRunStatus.Running)
+                return Block(reason ?? "Pocket verification did not complete.");
+            var key = previous ? "verify-previous-empty" : "verify-current-part";
+            var proof = $"{decision}: pocket {_pocketIndex}; X {measured.X:F3}, Y {measured.Y:F3}; fresh centered pocket and three-frame appearance consensus.";
+            _approachedPocketStep = null;
+            _pocketTarget = null;
+
+            if (previous && decision != PocketPresenceDecision.Empty)
+                return Block("Previous pocket is occupied. Check current part index.");
+            if (!previous && decision == PocketPresenceDecision.Empty)
+            {
+                _lastVerifiedEmpty = _pocketIndex;
+                _lastEmptyProof = proof;
+                RecordPocketProof(key, proof, false);
+                if (!FeederPocketVerificationMath.TryAdvanceSearch(
+                    Current.Target.StartingPartIndex ?? 0, _pocketIndex, _row.PartCapacity,
+                    decision, out var next))
+                    return Block($"Pocket {_pocketIndex} empty; search limit or row capacity reached. Saved index unchanged.");
+                _searchIndex = next;
+                StatusText = $"Pocket {_pocketIndex} verified empty; checking pocket {next}.";
+                MeasurementText = proof;
+                Signal();
+                return Result(true);
+            }
+
+            var changed = !previous && _pocketIndex != ExpectedCurrentIndex;
+            if (changed)
+            {
+                token.ThrowIfCancellationRequested();
+                var oldIndex = _row.CurrentPartIndex;
+                _row.CurrentPartIndex = _pocketIndex;
+                InvokeResult saved;
+                try { saved = await _saveFeeder(_feeder); }
+                catch { _row.CurrentPartIndex = oldIndex; throw; }
+                if (!saved.Successful)
+                {
+                    _row.CurrentPartIndex = oldIndex;
+                    return Block("Could not save the discovered current part index; previous index restored locally. " + saved.ErrorMessage);
+                }
+                _savedCurrentIndex = _pocketIndex;
+                proof += $" Current part index saved: {oldIndex} -> {_pocketIndex}.";
+                if (Current.Status != MachineOperationRunStatus.Running)
+                    return Result(false, "Index save finished after cancellation. Reload the feeder before continuing.");
+            }
+            RecordPocketProof(key, proof, changed);
+            _session.CompleteActiveStep(key, DateTimeOffset.UtcNow);
+            MeasurementText = proof;
+            StatusText = proof;
+            Signal();
+            return Result(true);
         }
 
         private bool PocketContextReady(out string reason)
         {
             if (!ReadyForAction(false, false, out reason))
                 return false;
-            if (_row.CurrentPartIndex != (Current.Target.StartingPartIndex ?? 0))
+            if (_row.CurrentPartIndex != ExpectedCurrentIndex)
                 reason = "Feeder row current-part index changed during pocket check.";
-            else if (!PocketCameraUnchanged())
+            else if (!PocketCameraUnchanged() || _resolveAppearance()?.Context != _pocketPresenceContext)
                 reason = "Position camera or vision profile changed during pocket check.";
             return reason == null;
         }

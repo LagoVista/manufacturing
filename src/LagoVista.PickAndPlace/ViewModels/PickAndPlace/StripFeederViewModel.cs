@@ -196,11 +196,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                     () => FindLocation(StripFeederLocationTypes.FeederOrigin),
                     () => FindLocation(StripFeederLocationTypes.FirstFeederRowReferenceHole, true),
                     () => TapePitch?.ToDouble() ?? 0,
-                    index => ResolvePocketForCalibration(index),
+                    index => ResolvePocketForSearch(index),
                     item => _restClient.PutAsync("/api/mfg/stripfeeder", item),
                     () => ReferenceEquals(Machine, machine) &&
                           ReferenceEquals(Current, feeder) &&
-                          ReferenceEquals(CurrentRow, row));
+                          ReferenceEquals(CurrentRow, row),
+                    ResolveStripPocketAppearance);
                 _feederCalibration.StateChanged += OnFeederCalibrationChanged;
             }
 
@@ -1174,6 +1175,53 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
             SetPartInTapeHoleProfile();
             return ResolvePartInTape(ResolveFeederOrigin(anchor, Current), index);
+        }
+
+        private TapeColors StripPocketTapeColor()
+        {
+            var color = CurrentComponentPackage?.TapeColor?.Value ?? TapeColors.White;
+            if (!EntityHeader.IsNullOrEmpty(CurrentComponent?.TapeColor))
+                color = CurrentComponent.TapeColor.Value;
+            return color;
+        }
+
+        // Match the auto-feeder workbench's runtime pocket expectation and
+        // appearance context so component/package teachings can be reused.
+        private InvokeResult<Point2D<double>> ResolvePocketForSearch(int index)
+        {
+            var result = ResolvePocketForCalibration(index);
+            if (!result.Successful)
+                return result;
+            var package = CurrentComponentPackage;
+            if (package == null || CurrentComponent?.Id != CurrentRow?.Component?.Id)
+                return InvokeResult<Point2D<double>>.FromError("Load the assigned component package before inspecting tape.");
+            var color = StripPocketTapeColor();
+            var key = color == TapeColors.Black ? VisionProfile.VisionProfile_PartInBlackTape :
+                color == TapeColors.Clear ? VisionProfile.VisionProfile_PartInClearTape :
+                VisionProfile.VisionProfile_PartInWhiteTape;
+            Machine.SetVisionProfile(CameraTypes.Position, key);
+            var capture = Machine.PositionImageCaptureService;
+            var profile = capture?.Camera?.CurrentVisionProfile;
+            if (profile?.Key != key)
+                return InvokeResult<Point2D<double>>.FromError("Part-in-tape pocket profile unavailable: " + key);
+            profile.FindRectangles = true;
+            profile.PerformShapeDetection = true;
+            capture.SetComponentRectangleExpectation(ComponentRectangleExpectation.ForPocket(
+                package.PackageId, package.Length, package.Width, package.TapePocketLength, package.TapePocketWidth));
+            return result;
+        }
+
+        private PocketAppearanceReference ResolveStripPocketAppearance()
+        {
+            var camera = Machine?.PositionImageCaptureService?.Camera;
+            var profile = camera?.CurrentVisionProfile;
+            var package = CurrentComponentPackage;
+            if (profile == null || package == null || CurrentComponent?.Id != CurrentRow?.Component?.Id)
+                return null;
+            var featureVersion = profile.Key == VisionProfile.VisionProfile_PartInWhiteTape ? "v2-white" : "v1";
+            var context = FormattableString.Invariant($"{featureVersion}|{package.Id}|{StripPocketTapeColor()}|{package.TapeMaterialType?.Value}|{package.TapeSize?.Value}|{package.TapePitch?.Value}|{package.Length:R}|{package.Width:R}|{package.TapePocketLength:R}|{package.TapePocketWidth:R}|{camera.Id}|{profile.Key}|{camera.EffectivePixelsPerMM:R}|{camera.MirrorXAxis}|{camera.MirrorYAxis}|{camera.EffectiveExposure}|{camera.EffectiveContrast}");
+            return PocketAppearanceReference.Resolve(CurrentComponent?.PocketAppearanceReferences,
+                package.PocketAppearanceReferences, context, out _);
         }
 
         private InvokeResult<Point2D<double>> ResolvePartInTape(Point2D<double> feederOrigin,

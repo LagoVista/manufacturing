@@ -90,11 +90,12 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                 () => FindLocation(StripFeederLocationTypes.FeederOrigin),
                 () => FindLocation(StripFeederLocationTypes.FirstFeederRowReferenceHole, true),
                 () => TapePitch?.ToDouble() ?? 0,
-                index => ResolvePocketForCalibration(index),
+                index => ResolvePocketForSearch(index),
                 item => _restClient.PutAsync("/api/mfg/stripfeeder", item),
                 () => ReferenceEquals(Current, feeder) &&
                       ReferenceEquals(CurrentRow, row) &&
                       ReferenceEquals(Machine, machine),
+                ResolveStripPocketAppearance,
                 scope))
             {
                 // Each operation has the authoritative evidence and durable
@@ -125,6 +126,14 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
                         }
                         var result = await operation.ExecuteAutoNextAsync(ct);
                         RefreshFlowStepEvidence(operation, rowKey);
+                        if (ReferenceEquals(CurrentRow, row) && CurrentPartIndex != row.CurrentPartIndex)
+                        {
+                            CurrentPartIndex = row.CurrentPartIndex;
+                            AvailablePartsInFeederRow = TotalPartsInFeederRow - row.CurrentPartIndex;
+                            var skipped = FindFlowStep("previous-pocket-not-applicable", rowKey);
+                            if (skipped != null && row.CurrentPartIndex > 1)
+                                skipped.Pass("Previous pocket verified empty during the search.");
+                        }
                         if (!result.Successful)
                             FindFlowStep(active, rowKey)?.Fail(
                                 result.ErrorMessage ?? operation.StatusText);

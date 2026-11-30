@@ -23,7 +23,11 @@ namespace LagoVista.PickAndPlace.Models
         {
             var definition = Create();
             if (scope == StripFeederCalibrationScope.Full)
+            {
+                if (!includePreviousPocket)
+                    definition.Steps = definition.Steps.Where(step => step.Key != "verify-previous-empty").ToList();
                 return definition;
+            }
 
             // Phase-specific definitions preserve the exact typed verification
             // rules. They share the existing runner and evidence projection,
@@ -38,6 +42,7 @@ namespace LagoVista.PickAndPlace.Models
             }
             else
             {
+                definition.Version = 5;
                 definition.Key = "strip-feeder-installed-tape";
                 definition.Title = "Verify installed tape";
                 definition.Steps = definition.Steps.Skip(3)
@@ -50,15 +55,15 @@ namespace LagoVista.PickAndPlace.Models
         public static MachineOperationDefinition Create()
         {
             var definition = StripFeederCalibrationDefinition.Create();
-            definition.Version = 2;
+            definition.Version = 3;
             var present = definition.Steps.Single(s => s.Key == "verify-current-part");
             present.RequiredVerification = MachineOperationVerificationKind.VisionVerified;
             present.Instructions =
-                "Require a fresh, stabilized centered component rectangle in the current pocket.";
+                "Verify centered pocket geometry and learned occupancy; search up to ten additional verified empty pockets and save a newly found current index.";
             var empty = definition.Steps.Single(s => s.Key == "verify-previous-empty");
             empty.RequiredVerification = MachineOperationVerificationKind.VisionVerified;
             empty.Instructions =
-                "Require sustained valid processed camera frames with no component rectangle in the preceding pocket.";
+                "Require verified empty pocket geometry and appearance, including the previous pocket already observed during a search.";
             return definition;
         }
     }

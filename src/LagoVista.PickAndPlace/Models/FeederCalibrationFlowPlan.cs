@@ -39,9 +39,9 @@ namespace LagoVista.PickAndPlace.Models
             foreach (var row in InstalledRows(feeder))
             {
                 var prefix = $"Tape {row.RowIndex}";
-                Add(prefix + " · Top tape hole", "first-tape-hole", row.RowIndex);
-                Add(prefix + " · Bottom tape hole", "last-tape-hole", row.RowIndex);
-                Add(prefix + " · Current component present", "verify-current-part", row.RowIndex);
+                Add(prefix + " · First reference hole (feed start)", "first-tape-hole", row.RowIndex);
+                Add(prefix + " · Second reference hole", "last-tape-hole", row.RowIndex);
+                Add(prefix + " · Find and save current component", "verify-current-part", row.RowIndex);
                 if (row.CurrentPartIndex > 1)
                 {
                     Add(prefix + " · Previous pocket empty", "verify-previous-empty", row.RowIndex);
