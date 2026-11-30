@@ -11,6 +11,8 @@ using Moq;
 using NUnit.Framework;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using LagoVista.PickAndPlace.Models;
 using System.Threading.Tasks;
 
 namespace LagoVista.PickAndPlace.GCodeTests.Foundation
