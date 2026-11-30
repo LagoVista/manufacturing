@@ -219,9 +219,9 @@ namespace LagoVista.PickAndPlace
             }
             else
             {
-                camera.CurrentVisionProfile = profile;
                 camera.ProfileSource = sourceType;
                 camera.ProfileSourceId = sourceId;
+                camera.CurrentVisionProfile = profile;
 
                 if (camera.CameraType.Value == CameraTypes.Position)
                 {
@@ -243,7 +243,9 @@ namespace LagoVista.PickAndPlace
             }
             else
             { 
-                if (profileName == camera.CurrentVisionProfile?.Key)
+                if (profileName == camera.CurrentVisionProfile?.Key &&
+                    camera.ProfileSource == VisionProfileSource.Camera &&
+                    camera.VisionProfiles.Any(p => ReferenceEquals(p, camera.CurrentVisionProfile)))
                 {
                     // Re-selecting a profile restores its lighting preferences.
                     // Only an explicit acquisition or timed preview can energize it.
@@ -263,6 +265,8 @@ namespace LagoVista.PickAndPlace
                 }
 
                 var profile = camera.VisionProfiles.Where(pf => pf.Key == profileName).SingleOrDefault();
+                camera.ProfileSource = VisionProfileSource.Camera;
+                camera.ProfileSourceId = null;
                 if (profile == null)
                 {
                     var ehProfile = VisionProfile.DefaultVisionProfiles.FirstOrDefault(pf => pf.Key == profileName);

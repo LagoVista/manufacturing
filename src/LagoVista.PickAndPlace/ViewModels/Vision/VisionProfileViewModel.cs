@@ -30,6 +30,14 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
                 () => Profile != null && CameraPixelScaleCalibration.TryCalculateText(MeasuredMM, out _));
             ClearProfilePixelsPerMMCommand = new RelayCommand(ClearProfilePixelsPerMM,
                 () => Profile?.PixelsPerMM.HasValue == true);
+            ClearExposureOverrideCommand = new RelayCommand(() => { if (Profile != null) Profile.Exposure = null; },
+                () => Profile?.Exposure.HasValue == true);
+            EnableExposureOverrideCommand = new RelayCommand(() => { if (Profile != null && Camera != null) Profile.Exposure = Camera.Exposure; },
+                () => Profile != null && Camera != null && !Profile.Exposure.HasValue);
+            UseExposureAsCameraDefaultCommand = new RelayCommand(UseExposureAsCameraDefault,
+                () => Camera?.ProfileSource == VisionProfileSource.Camera &&
+                    Camera.CameraType?.Value == CameraTypes.PartInspection &&
+                    Profile?.Key == VisionProfile.VisionProfile_PartInspection && Profile.Exposure.HasValue);
             SaveCommand = new RelayCommand(async () => await SaveAsync());
             AutoTuneNozzleCommand = new RelayCommand(async () => await AutoTuneNozzleAsync());
             PreviewTopLightCommand = CreateCommand(async () => await PreviewTopLightAsync(),
@@ -227,8 +235,31 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
             : $"Effective: {Camera.EffectivePixelsPerMM:F1} px/mm " +
               (Profile.PixelsPerMM.HasValue ? "(vision profile override)" : "(camera default)");
 
+        public RelayCommand ClearExposureOverrideCommand { get; }
+        public RelayCommand EnableExposureOverrideCommand { get; }
+        public RelayCommand UseExposureAsCameraDefaultCommand { get; }
+
+        public string EffectiveExposureSummary => Camera == null || Profile == null
+            ? "Select a camera and profile."
+            : $"{Camera.EffectiveExposure:F1} ({(Profile.Exposure.HasValue ? "profile override" : "camera default")})";
+
+        private void UseExposureAsCameraDefault()
+        {
+            if (Camera?.ProfileSource != VisionProfileSource.Camera ||
+                Camera.CameraType?.Value != CameraTypes.PartInspection ||
+                Profile?.Key != VisionProfile.VisionProfile_PartInspection ||
+                !Profile.Exposure.HasValue) return;
+            Camera.Exposure = Profile.Exposure.Value;
+            Profile.Exposure = null;
+            NotifyCalibrationChanged();
+        }
+
         private void NotifyCalibrationChanged()
         {
+            RaisePropertyChanged(nameof(EffectiveExposureSummary));
+            ClearExposureOverrideCommand.RaiseCanExecuteChanged();
+            EnableExposureOverrideCommand.RaiseCanExecuteChanged();
+            UseExposureAsCameraDefaultCommand.RaiseCanExecuteChanged();
             RaisePropertyChanged(nameof(EffectiveCalibrationSummary));
             SetPixelsPerMMCommand.RaiseCanExecuteChanged();
             ClearProfilePixelsPerMMCommand.RaiseCanExecuteChanged();
@@ -334,8 +365,16 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
                     Camera.CurrentVisionProfile.PropertyChanged -= CurrentVisionProfile_PropertyChanged;
                 }
 
-                if (Camera.CurrentVisionProfile.Key != value)
+                if (value == VisionProfile.VisionProfile_Custom)
                 {
+                    Camera.CurrentVisionProfile.PropertyChanged += CurrentVisionProfile_PropertyChanged;
+                    return;
+                }
+
+                if (Camera.CurrentVisionProfile.Key != value || Camera.ProfileSource != VisionProfileSource.Camera)
+                {
+                    Camera.ProfileSource = VisionProfileSource.Camera;
+                    Camera.ProfileSourceId = null;
                     var profile = Camera.VisionProfiles.Where(pf => pf.Key == value).SingleOrDefault();
                     if (profile == null)
                     {
@@ -391,7 +430,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
 
         private void CurrentVisionProfile_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(VisionProfile.PixelsPerMM))
+            if (e.PropertyName == nameof(VisionProfile.PixelsPerMM) || e.PropertyName == nameof(VisionProfile.Exposure))
                 NotifyCalibrationChanged();
 
             if (e.PropertyName == nameof(VisionProfile.LightRed) ||
@@ -461,7 +500,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Vision
                 RaisePropertyChanged(nameof(Profile));
                 NotifyCalibrationChanged();
             }
-            else if (e.PropertyName == nameof(Camera.PixelsPerMM))
+            else if (e.PropertyName == nameof(Camera.PixelsPerMM) || e.PropertyName == nameof(Camera.Exposure))
             {
                 NotifyCalibrationChanged();
             }

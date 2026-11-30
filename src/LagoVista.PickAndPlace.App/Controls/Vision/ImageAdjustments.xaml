@@ -59,9 +59,19 @@
                     <Slider Value="{Binding Path=Profile.Contrast, Mode=TwoWay}"  Minimum="1" Maximum="100"/>
                     <StackPanel Orientation="Horizontal">
                         <Label Content="Exposure" Style="{StaticResource Caption}" />
-                        <Label Content="{Binding Profile.Exposure, FallbackValue=3}"  Style="{StaticResource Value}" />
+                        <Label Content="{Binding EffectiveExposureSummary}" />
                     </StackPanel>
-                    <Slider Value="{Binding Path=Profile.Exposure, Mode=TwoWay}" ToolTip="{Binding GaussianKSizeHelp}" Minimum="-10" Maximum="10"/>
+                    <Slider Value="{Binding Path=Profile.Exposure, Mode=TwoWay}" Minimum="-10" Maximum="10" SmallChange="0.1" LargeChange="1">
+                        <Slider.Style><Style TargetType="Slider"><Style.Triggers>
+                            <DataTrigger Binding="{Binding Profile.Exposure}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
+                        </Style.Triggers></Style></Slider.Style>
+                    </Slider>
+                    <WrapPanel Margin="0,3,0,5">
+                        <Button Content="Use camera default" Command="{Binding ClearExposureOverrideCommand}" Margin="0,0,6,0"/>
+                        <Button Content="Override" Command="{Binding EnableExposureOverrideCommand}" Margin="0,0,6,0"/>
+                        <Button Content="Set as camera default" Command="{Binding UseExposureAsCameraDefaultCommand}"
+                                ToolTip="Bottom camera standard Part Inspection only. Promote this exposure and clear its override; use Save to persist."/>
+                    </WrapPanel>
                     <StackPanel Orientation="Horizontal">
                         <Label Content="Focus" Style="{StaticResource Caption}" />
                         <Label Content="{Binding Profile.Focus, FallbackValue=3}"  Style="{StaticResource Value}" />
