@@ -227,3 +227,7 @@ Both automatic and strip feeder calibration use the same four-second pocket dete
 ### Modeless strip calibration progress
 
 The strip calibration progress window uses Show() rather than ShowDialog(), with a single window per workbench. During active calibration the owner is temporarily disabled to preserve the prior exclusion of manual controls; when calibration completes or fails it is immediately re-enabled. The shared confirmation remains an owned modal dialog. Pocket failures now distinguish no stable geometry, lost fresh geometry, not centered, and failed position/context readback before prompting. Unknown occupancy with verified geometry continues to prompt; missing geometry still stops. Windows acceptance pending.
+
+### Supervised strip pocket identification when vision is inconclusive
+
+The strip index search now offers the existing shared three-choice prompt if optical geometry is absent, lost or not centered at the bounded inspection position, provided a live camera and stable machine context remain available. YES explicitly identifies an occupied intended pocket, NO - Advance identifies a visible empty intended pocket, and NO - Abort stops when the operator cannot identify it. No picking or further centering movement is authorized by this override. The run definition selects the actual verification route at completion, and operator evidence is never mislabeled as vision proof. The existing history API schema remains unchanged. Automatic feeder pickup geometry gates remain unchanged. Physical acceptance pending.

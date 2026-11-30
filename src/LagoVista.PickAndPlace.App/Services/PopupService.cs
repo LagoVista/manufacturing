@@ -63,7 +63,7 @@ namespace LagoVista.PickAndPlace.App.Services
                 var body = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
                 body.Children.Add(new System.Windows.Controls.TextBlock
                 {
-                    Text = location + "\n\nIs a component present in the centered pocket?\nOnly choose No - Advance if you can see an empty pocket.",
+                    Text = location + "\n\nCan you identify the intended pocket? Is a component present?\nYes = visible occupied pocket. No - Advance = visible empty pocket.\nIf you cannot identify the pocket, choose No - Abort.",
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 0, 0, 18),
                     FontSize = 15

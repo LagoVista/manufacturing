@@ -104,15 +104,22 @@ namespace LagoVista.PickAndPlace.Models
                 ? first : PocketPresenceDecision.Ambiguous;
         }
 
-        // The shared decision boundary. Never ask about occupancy when the
-        // pocket geometry is missing, nor override a confident optical result.
+        // The shared decision boundary. A supervised index search may ask
+        // the operator to visually identify the expected pocket even when
+        // optical geometry is missing. Never interpret missing geometry as
+        // an automatic presence/empty result or pickup authorization.
         public static async Task<PocketPresenceDecision> ResolveUnknownAsync(
             bool geometryVerified, PocketPresenceDecision decision,
-            Func<Task<PocketOperatorChoice>> ask, CancellationToken token)
+            Func<Task<PocketOperatorChoice>> ask, CancellationToken token,
+            bool allowManualPocketIdentification = false)
         {
             token.ThrowIfCancellationRequested();
             if (!geometryVerified)
-                return PocketPresenceDecision.CameraUnavailable;
+            {
+                if (!allowManualPocketIdentification)
+                    return PocketPresenceDecision.CameraUnavailable;
+                decision = PocketPresenceDecision.Ambiguous;
+            }
             if (decision == PocketPresenceDecision.Present || decision == PocketPresenceDecision.Empty)
                 return decision;
             if (decision != PocketPresenceDecision.Ambiguous || ask == null)
@@ -125,14 +132,15 @@ namespace LagoVista.PickAndPlace.Models
         }
 
         public static Task<PocketPresenceDecision> ConfirmUnknownAtPocketAsync(
-            bool geometryVerified, PocketPresenceDecision decision, string location, CancellationToken token)
+            bool geometryVerified, PocketPresenceDecision decision, string location, CancellationToken token,
+            bool allowManualPocketIdentification = false)
             => ResolveUnknownAsync(geometryVerified, decision, async () =>
             {
                 if (!SLWIOC.TryResolve(typeof(IPopupServices), out var service) ||
                     !(service is IPocketOperatorConfirmation popup))
                     return PocketOperatorChoice.Abort;
                 return await popup.ConfirmPocketAsync(location);
-            }, token);
+            }, token, allowManualPocketIdentification);
 
         public static PocketPresenceDecision Evaluate(double[] sample,double[] occupied,double[] empty)
         {

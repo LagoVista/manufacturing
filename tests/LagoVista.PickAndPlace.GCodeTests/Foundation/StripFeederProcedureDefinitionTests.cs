@@ -13,7 +13,7 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
             var origin = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.FeederOrigin);
             var tape = StripFeederProcedureDefinition.CreateForScope(StripFeederCalibrationScope.InstalledTape);
             Assert.That(origin.Version, Is.EqualTo(4));
-            Assert.That(tape.Version, Is.EqualTo(6));
+            Assert.That(tape.Version, Is.EqualTo(7));
             Assert.That(origin.Steps.Select(x => x.Key).ToArray(),
                 Is.EqualTo(new[] { "approach-origin", "center-fiducial", "save-origin" }));
             Assert.That(tape.Steps.Select(x => x.Key).ToArray(),
@@ -33,10 +33,10 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
-        public void NewVersionRequiresVisionProofForBothPocketSteps()
+        public void NewVersionDefaultsToVisionProofForBothPocketSteps()
         {
             var definition = StripFeederProcedureDefinition.Create();
-            Assert.That(definition.Version, Is.EqualTo(4));
+            Assert.That(definition.Version, Is.EqualTo(5));
             Assert.That(definition.Steps.Count, Is.EqualTo(7));
             Assert.That(definition.Steps.Single(s => s.Key == "verify-current-part").RequiredVerification,
                 Is.EqualTo(MachineOperationVerificationKind.VisionVerified));
@@ -44,6 +44,21 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
                 Is.EqualTo(MachineOperationVerificationKind.VisionVerified));
             Assert.That(definition.Steps.Single(s => s.Key == "save-origin").RequiredVerification,
                 Is.EqualTo(MachineOperationVerificationKind.OperatorConfirmed));
+        }
+
+        [TestCase("verify-current-part")]
+        [TestCase("verify-previous-empty")]
+        public void OperatorRouteChangesOnlySelectedPocketRequirement(string key)
+        {
+            var definition = StripFeederProcedureDefinition.Create();
+            StripFeederProcedureDefinition.SelectPocketVerification(definition,key,true);
+            Assert.That(definition.Steps.Single(s=>s.Key==key).RequiredVerification,
+                Is.EqualTo(MachineOperationVerificationKind.OperatorConfirmed));
+            Assert.That(definition.Steps.Single(s=>s.Key=="last-tape-hole").RequiredVerification,
+                Is.EqualTo(MachineOperationVerificationKind.VisionVerified));
+            Assert.That(definition.Steps.Single(s=>s.Key==(key=="verify-current-part"?"verify-previous-empty":"verify-current-part")).RequiredVerification,
+                Is.EqualTo(MachineOperationVerificationKind.VisionVerified));
+            Assert.Throws<System.ArgumentException>(()=>StripFeederProcedureDefinition.SelectPocketVerification(definition,"last-tape-hole",true));
         }
 
         [Test]

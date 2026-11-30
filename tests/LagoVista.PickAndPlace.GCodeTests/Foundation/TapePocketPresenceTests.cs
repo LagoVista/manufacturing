@@ -27,6 +27,21 @@ namespace LagoVista.PickAndPlace.GCodeTests
             Assert.That(calls,Is.EqualTo(prompts));
         }
 
+        [TestCase(PocketOperatorChoice.Present, PocketPresenceDecision.Present)]
+        [TestCase(PocketOperatorChoice.EmptyAdvance, PocketPresenceDecision.Empty)]
+        [TestCase(PocketOperatorChoice.Abort, PocketPresenceDecision.OperatorAborted)]
+        public async Task SupervisedIndexSearchCanIdentifyPocketWithoutOpticalGeometry(
+            PocketOperatorChoice answer, PocketPresenceDecision expected)
+        {
+            var calls=0;
+            var result=await TapePocketPresence.ResolveUnknownAsync(false, PocketPresenceDecision.CameraUnavailable,
+                ()=> { calls++; return Task.FromResult(answer); },CancellationToken.None,
+                allowManualPocketIdentification:true);
+            Assert.That(result,Is.EqualTo(expected));
+            Assert.That(calls,Is.EqualTo(1));
+            Assert.That(TapePocketPresence.AllowsSupervisedPickup(false,result),Is.False);
+        }
+
         [Test]
         public void SharedConsensusRequiresThreeConsistentSamples()
         {

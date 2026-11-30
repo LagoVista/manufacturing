@@ -4,7 +4,7 @@ using System.Linq;
 namespace LagoVista.PickAndPlace.Models
 {
     /// <summary>
-    /// Client v4 / installed-tape v6 use verified pocket geometry, learned
+    /// Client v5 / installed-tape v7 use optical or operator-identified pockets, learned
     /// occupancy and bounded current-index search. The feeder-origin contract
     /// remains v4. Published v1 remains unchanged.
     /// </summary>
@@ -41,7 +41,7 @@ namespace LagoVista.PickAndPlace.Models
             }
             else
             {
-                definition.Version = 6;
+                definition.Version = 7;
                 definition.Key = "strip-feeder-installed-tape";
                 definition.Title = "Verify installed tape";
                 definition.Steps = definition.Steps.Skip(3)
@@ -51,18 +51,29 @@ namespace LagoVista.PickAndPlace.Models
             return definition;
         }
 
+        // Select the evidence kind for the actual completed inspection route.
+        // The run definition is sent with its history, preserving the existing
+        // API's exact required-verification check with no schema change.
+        public static void SelectPocketVerification(MachineOperationDefinition definition, string stepKey, bool operatorConfirmed)
+        {
+            if (stepKey != "verify-current-part" && stepKey != "verify-previous-empty")
+                throw new System.ArgumentException("Only pocket steps support operator identification.", nameof(stepKey));
+            definition.Steps.Single(s => s.Key == stepKey).RequiredVerification =
+                operatorConfirmed ? MachineOperationVerificationKind.OperatorConfirmed : MachineOperationVerificationKind.VisionVerified;
+        }
+
         public static MachineOperationDefinition Create()
         {
             var definition = StripFeederCalibrationDefinition.Create();
-            definition.Version = 4;
+            definition.Version = 5;
             var present = definition.Steps.Single(s => s.Key == "verify-current-part");
             present.RequiredVerification = MachineOperationVerificationKind.VisionVerified;
             present.Instructions =
-                "Verify centered pocket geometry and determine occupancy using shared vision or operator confirmation; search up to ten additional verified empty pockets and save a newly found current index.";
+                "Identify the intended pocket and occupancy using shared vision or operator confirmation; search up to ten additional verified empty pockets and save a newly found current index.";
             var empty = definition.Steps.Single(s => s.Key == "verify-previous-empty");
             empty.RequiredVerification = MachineOperationVerificationKind.VisionVerified;
             empty.Instructions =
-                "Require verified pocket geometry and empty occupancy from shared vision or operator confirmation, including the previous pocket already observed during a search.";
+                "Require an empty pocket identified by shared vision or operator confirmation, including the previous pocket already observed during a search.";
             return definition;
         }
     }
