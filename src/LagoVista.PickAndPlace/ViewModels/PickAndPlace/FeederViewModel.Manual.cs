@@ -245,10 +245,33 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             return result;
         });
 
+        // This expectation is preview-only: the package-aware rectangle detector
+        // never calls the legacy locator/motion handler. Re-arm after rotation
+        // so samples from the old angle cannot qualify the new observation.
+        private void SetManualInspectionPreview(bool enabled)
+        {
+            var capture = Machine?.PartInspectionCaptureService;
+            if (capture == null) return;
+            var package = _manualPickup?.Package;
+            ComponentRectangleExpectation expectation = null;
+            if (enabled && package != null && BoardRigidTransform.Finite(package.Length) &&
+                BoardRigidTransform.Finite(package.Width) && package.Length > 0 && package.Width > 0)
+                expectation = new ComponentRectangleExpectation(package.Id.ToString(), package.Length, package.Width);
+            capture.SetComponentRectangleExpectation(expectation);
+        }
+
         public Task<InvokeResult> ManualInspectAsync() => RunManualAsync("Move to bottom camera", CanUseHeldPart, async () =>
         {
+            SetManualInspectionPreview(false);
             var result = await InspectCurrentPartAsync();
-            if (result.Successful) ManualInspectionCameraActive = true;
+            if (result.Successful)
+            {
+                var component = _manualPickup.Component;
+                if (component.PartInspectionVisionProfile != null)
+                    Machine.SetVisionProfile(CameraTypes.PartInspection, VisionProfileSource.Component, component.Id, component.PartInspectionVisionProfile);
+                SetManualInspectionPreview(true);
+                ManualInspectionCameraActive = true;
+            }
             return result;
         });
 
@@ -256,12 +279,16 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
             () => CanUseHeldPart() && _pickStates == PickStates.Inspecting, async () =>
         {
             if (!BoardRigidTransform.Finite(ManualAngle)) return InvokeResult.FromError("Enter a valid rotation angle.");
+            SetManualInspectionPreview(false);
             Machine.RotateToolHeadAngleAbsolute(ManualAngle);
-            return await Machine.SpinUntilIdleAsync();
+            var result = await Machine.SpinUntilIdleAsync();
+            if (result.Successful) SetManualInspectionPreview(true);
+            return result;
         });
 
         public Task<InvokeResult> ManualReturnAsync() => RunManualAsync("Return to source pocket", CanUseHeldPart, async () =>
         {
+            SetManualInspectionPreview(false);
             var result = await RecycleCoreAsync(_manualPickup);
             if (result.Successful) ManualInspectionCameraActive = false;
             return result;
@@ -290,6 +317,8 @@ namespace LagoVista.PickAndPlace.ViewModels.PickAndPlace
 
         private void ClearManualPickup()
         {
+            SetManualInspectionPreview(false);
+            ManualInspectionCameraActive = false;
             _manualPickup = null;
             _pickStates = PickStates.Idle;
             _feederOffset = new Point2D<double>();

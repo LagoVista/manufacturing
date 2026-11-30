@@ -536,7 +536,9 @@ namespace LagoVista.PickAndPlace.App.Services
                         (profile.Key == VisionProfile.VisionProfile_PartInBlackTape ||
                          profile.Key == VisionProfile.VisionProfile_PartInWhiteTape ||
                          profile.Key == VisionProfile.VisionProfile_PartInClearTape);
-                    if (!partInTape) componentExpectation = null;
+                    var heldPartPreview = camera.CameraType?.Value == CameraTypes.PartInspection &&
+                        componentExpectation != null && !componentExpectation.IsPocket;
+                    if (!partInTape && !heldPartPreview) componentExpectation = null;
                     // Some circle/ROI profiles have a dedicated photometric and geometry gate.
                     // This is a detector-routing choice, not a restriction on AutoThreshold.
                     var dedicatedCircleAutoThreshold = camera.CameraType?.Value == CameraTypes.Position &&
@@ -736,6 +738,42 @@ namespace LagoVista.PickAndPlace.App.Services
                                             camera, size);
                                         return displayDisc.Clone();
                                     }
+                                }
+                            }
+
+                            // Manual held-part preview only. Image-relative measurements are
+                            // not nozzle-relative placement corrections; no locator event or motion.
+                            if (heldPartPreview && profile.PerformShapeDetection && profile.FindRectangles)
+                            {
+                                using (var display = img.Clone())
+                                {
+                                    var busy = _machineRepo.CurrentMachine.Busy;
+                                    if (!profile.ShowOriginalImage && !busy)
+                                        CvInvoke.CvtColor(_rectangleDetector.Image, display, ColorConversion.Gray2Bgr);
+                                    else if (!profile.ShowOriginalImage)
+                                        CvInvoke.CvtColor(input, display, ColorConversion.Gray2Bgr);
+                                    if (profile.ShowCrossHairs)
+                                        _imageHelper.DrawCrossHairs(new MVImage<IInputOutputArray>(display), camera, size);
+                                    var best = busy ? null : _rectangleDetector.FoundRectangles.FirstOrDefault();
+                                    DrawPocketLabel(display, size,
+                                        $"BODY {componentExpectation.LongMm:F2} x {componentExpectation.ShortMm:F2} mm | IMAGE REFERENCE", 0, new MCvScalar(255,255,255));
+                                    var status = busy ? "PAUSED" : _rectangleDetector.LatestComponentDiagnostic ?? "NO GEOMETRY CANDIDATE";
+                                    DrawPocketLabel(display, size, status, 1, new MCvScalar(0,255,255));
+                                    if (best != null)
+                                    {
+                                        var color = best.Stabilized ? System.Drawing.Color.Lime : System.Drawing.Color.Yellow;
+                                        _imageHelper.DrawRect(new MVImage<IInputOutputArray>(display), profile.ZoomLevel, best, color);
+                                        var offset = best.OffsetPixels;
+                                        var scale = camera.EffectivePixelsPerMM;
+                                        if (double.IsFinite(scale) && scale > 0)
+                                        {
+                                            DrawPocketLabel(display, size,
+                                                $"IMAGE DX {offset.X/scale:+0.000;-0.000;0.000} DY {offset.Y/scale:+0.000;-0.000;0.000} mm", 2, new MCvScalar(0,255,255));
+                                            DrawPocketLabel(display, size,
+                                                $"AXIS {best.Angle:F1} deg (not polarity) | {(best.Stabilized ? "STABLE" : "ACQUIRING")}", 3, new MCvScalar(0,255,255));
+                                        }
+                                    }
+                                    return display.Clone();
                                 }
                             }
 

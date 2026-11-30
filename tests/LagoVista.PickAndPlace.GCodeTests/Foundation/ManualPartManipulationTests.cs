@@ -131,6 +131,31 @@ namespace LagoVista.PickAndPlace.GCodeTests.Foundation
         }
 
         [Test]
+        public async Task ManualInspectionArmsBodyPreviewAndClearsItBeforeReturn()
+        {
+            var capture = new Mock<LagoVista.PickAndPlace.Interfaces.ViewModels.Vision.IImageCaptureService>();
+            _machine.SetupGet(m => m.PartInspectionCaptureService).Returns(capture.Object);
+            _feeder.CurrentComponent.ComponentPackage.Value.Length = 3.2;
+            _feeder.CurrentComponent.ComponentPackage.Value.Width = 1.6;
+            var expectations = new List<ComponentRectangleExpectation>();
+            capture.Setup(c => c.SetComponentRectangleExpectation(It.IsAny<ComponentRectangleExpectation>()))
+                .Callback<ComponentRectangleExpectation>(e => expectations.Add(e));
+            _feeder.Pocket = new Point2D<double>(40,60);
+            Assert.That((await _feeder.ManualPickAsync()).Successful, Is.True);
+            Assert.That((await _feeder.ManualInspectAsync()).Successful, Is.True);
+            var first = expectations.Last();
+            Assert.That(first.IsPocket, Is.False);
+            Assert.That(first.LongMm, Is.EqualTo(3.2));
+            Assert.That(first.ShortMm, Is.EqualTo(1.6));
+            _feeder.ManualAngle = 90;
+            Assert.That((await _feeder.ManualRotateAsync()).Successful, Is.True);
+            Assert.That(expectations[expectations.Count - 2], Is.Null);
+            Assert.That(expectations.Last(), Is.Not.SameAs(first));
+            Assert.That((await _feeder.ManualReturnAsync()).Successful, Is.True);
+            Assert.That(expectations.Last(), Is.Null);
+        }
+
+        [Test]
         public async Task InspectionWithoutPickupDoesNotMoveOrPick()
         {
             Assert.That((await _feeder.ManualInspectAsync()).Successful, Is.False);
