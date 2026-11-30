@@ -441,19 +441,44 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
             var camera = machine.Settings.Cameras.FirstOrDefault(c => c.CameraType?.Value == CameraTypes.PartInspection);
             var head = machine.Settings.ToolHeads.Where(h => h.CurrentNozzle != null)
                 .OrderBy(h => h.HeadIndex).FirstOrDefault();
-            bool Ready() => ReferenceEquals(machine, Machine) && machine.Connected && machine.WasMachineHomed &&
-                machine.Mode == OperatingMode.Manual && !machine.Busy && !machine.IsLocating &&
+            bool ContextValid() => ReferenceEquals(machine, Machine) && machine.Connected && machine.WasMachineHomed &&
+                machine.Mode == OperatingMode.Manual && !machine.IsLocating &&
                 !machine.LeftVacuumPump && !machine.RightVacuumPump &&
+                ReferenceEquals(machine.PartInspectionCaptureService, capture) &&
                 ReferenceEquals(capture?.Camera, camera);
-            async Task Idle()
+            bool ControllerIdle() => !machine.Busy && machine.ToSendQueueCount == 0 &&
+                machine.UnacknowledgedBytesSent == 0;
+            bool Ready() => ContextValid() && ControllerIdle();
+            string State() => $"Connected={machine.Connected}, Homed={machine.WasMachineHomed}, Mode={machine.Mode}, " +
+                $"Locating={machine.IsLocating}, Vacuum={machine.LeftVacuumPump}/{machine.RightVacuumPump}, " +
+                $"Busy={machine.Busy}, Queued={machine.ToSendQueueCount}, Unacknowledged={machine.UnacknowledgedBytesSent}.";
+            async Task WaitForSettled(string phase)
+            {
+                // Firmware acknowledgment may precede the next status-parser update.
+                // Wait only for transient busy/queue state, never for lost safety context.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var quiet = 0;
+                while (clock.ElapsedMilliseconds < 5000)
+                {
+                    if (!ContextValid())
+                        throw new InvalidOperationException(phase + ": machine readiness changed. " + State());
+                    quiet = ControllerIdle() ? quiet + 1 : 0;
+                    if (quiet >= 3) return;
+                    await Task.Delay(100);
+                }
+                throw new InvalidOperationException(phase + ": controller did not settle after acknowledgment. " + State());
+            }
+            async Task Idle(string phase)
             {
                 var result = await machine.SpinUntilIdleAsync(10000);
-                if (!result.Successful || !Ready())
-                    throw new InvalidOperationException("Bottom-camera motion did not settle or machine readiness changed: " + result.ErrorMessage);
+                if (!result.Successful)
+                    throw new InvalidOperationException(phase + ": motion acknowledgment failed: " + result.ErrorMessage);
+                await WaitForSettled(phase);
             }
-            if (camera == null || capture == null || head == null || !Ready() ||
+            if (camera == null || capture == null || head == null || !ContextValid() ||
                 machine.Settings.FirmwareType != FirmwareTypes.LumenPnP_V4_Marlin)
                 throw new InvalidOperationException("Bottom exposure requires an idle homed LumenPnP Marlin machine, installed empty nozzle and active bottom camera.");
+            await WaitForSettled("Before bottom-camera setup");
             if (!NozzleInspectionPickHeight.TryResolveCommonZ(head.HeadIndex, head.PickHeight,
                     machine.Settings.SafMoveHeight, out var inspectionZ, out var heightError))
                 throw new InvalidOperationException(heightError);
@@ -464,8 +489,9 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
             if (profile?.Key != VisionProfile.VisionProfile_PartInspection || camera.ProfileSource != VisionProfileSource.Camera)
                 throw new InvalidOperationException("Standard bottom-camera Part Inspection profile unavailable.");
             var ready = await capture.EnsureCaptureReadyAsync();
-            if (!ready.Successful || !Ready())
+            if (!ready.Successful)
                 throw new InvalidOperationException("Bottom camera not ready: " + ready.ErrorMessage);
+            await WaitForSettled("After bottom-camera setup");
             var location = await machine.GetCurrentLocationAsync(5000);
             if (!location.Successful || location.Result == null)
                 throw new InvalidOperationException("Could not read controller XY.");
@@ -474,7 +500,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                     machine.CurrentMachineToolHead?.Offset))
                 throw new InvalidOperationException(routeError);
             machine.SendSafeMoveHeight();
-            await Idle();
+            await Idle("Raise to safe height");
             var atSafe = await machine.GetCurrentLocationAsync(5000);
             if (!atSafe.Successful || !double.IsFinite(machine.ToolCommonZ) ||
                 Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
@@ -482,19 +508,19 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
             if (machine.CurrentMachineToolHead != null)
             {
                 await machine.MoveToCameraAsync();
-                await Idle();
+                await Idle("Restore camera navigation");
                 var after = await machine.GetCurrentLocationAsync(5000);
                 if (machine.CurrentMachineToolHead != null || !after.Successful ||
                     !FeederOriginCalibrationMath.SamePosition(after.Result, location.Result, 0.5))
                     throw new InvalidOperationException("Camera coordinate reset did not preserve XY.");
             }
             machine.GotoPoint(camera.AbsolutePosition);
-            await Idle();
+            await Idle("Approach bottom camera");
             var atCamera = await machine.GetCurrentLocationAsync(5000);
             if (!atCamera.Successful || !FeederOriginCalibrationMath.SamePosition(atCamera.Result, camera.AbsolutePosition, 0.5))
                 throw new InvalidOperationException("Bottom camera XY was not verified.");
             await machine.MoveToToolHeadAsync(head);
-            await Idle();
+            await Idle("Select nozzle at bottom camera");
             var atHead = await machine.GetCurrentLocationAsync(5000);
             if (!atHead.Successful || !ReferenceEquals(machine.CurrentMachineToolHead, head) ||
                 !FeederOriginCalibrationMath.SamePosition(atHead.Result, camera.AbsolutePosition, 0.5) ||
@@ -502,7 +528,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                 Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
                 throw new InvalidOperationException("Nozzle XY or safe Z could not be verified before descent.");
             machine.SendCommand(string.Format(System.Globalization.CultureInfo.InvariantCulture, "G0 Z{0:0.###} F5000", inspectionZ));
-            await Idle();
+            await Idle("Lower to pick height");
             var atInspection = await machine.GetCurrentLocationAsync(5000);
             var headZ = head.HeadIndex == 1 ? machine.LeftToolHeadZ : machine.RightToolHeadZ;
             if (!atInspection.Successful || !FeederOriginCalibrationMath.SamePosition(atInspection.Result, camera.AbsolutePosition, 0.5) ||
@@ -525,10 +551,11 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                     ExposureSteps[6].Duration = (_exposureRunClock.Elapsed - _exposureStepStarted).TotalSeconds.ToString("F1") + " s";
                 }
                 StartExposureStep(7, "Returning nozzle to safe height and camera navigation.");
+                await WaitForSettled("After disk sampling");
                 if (!Ready() || !ReferenceEquals(machine.CurrentMachineToolHead, head))
-                    throw new InvalidOperationException("Machine state changed during exposure tuning. Review nozzle position.");
+                    throw new InvalidOperationException("Machine state changed during exposure tuning. Review nozzle position. " + State());
                 machine.SendSafeMoveHeight();
-                await Idle();
+                await Idle("Return nozzle to safe height");
                 var safe = await machine.GetCurrentLocationAsync(5000);
                 if (!safe.Successful || !double.IsFinite(machine.ToolCommonZ) ||
                     Math.Abs(machine.ToolCommonZ - machine.Settings.SafMoveHeight) > 0.20)
@@ -537,7 +564,7 @@ namespace LagoVista.PickAndPlace.ViewModels.Machine
                         machine.Settings.WorkAreaSize, out var returnError))
                     throw new InvalidOperationException(returnError);
                 await machine.MoveToCameraAsync();
-                await Idle();
+                await Idle("Return to camera navigation");
                 var returned = await machine.GetCurrentLocationAsync(5000);
                 if (!returned.Successful || machine.CurrentMachineToolHead != null ||
                     !FeederOriginCalibrationMath.SamePosition(returned.Result, safe.Result, 0.5) ||
