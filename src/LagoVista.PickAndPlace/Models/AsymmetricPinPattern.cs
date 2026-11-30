@@ -9,15 +9,56 @@ namespace LagoVista.PickAndPlace.Models
     // one/three-terminal row. It is not yet a PCB placement angle or pin-1 ID.
     public static class AsymmetricPinPattern
     {
-        public sealed record Pin(double X, double Y, double? Axis = null);
-        public sealed record Pose(double X, double Y, double Angle, double Span, double Across, IReadOnlyList<Pin> Pins);
-
-        public static int PinCountForPackage(string key) => key?.Trim().ToLowerInvariant() switch
+        public sealed class Pin
         {
-            "sot233" or "sot23-3" or "sot-23-3" => 3,
-            "sot235" or "sot23-5" or "sot-23-5" => 5,
-            _ => 0
-        };
+            public Pin(double x, double y, double? axis = null)
+            {
+                X = x;
+                Y = y;
+                Axis = axis;
+            }
+
+            public double X { get; }
+            public double Y { get; }
+            public double? Axis { get; }
+        }
+
+        public sealed class Pose
+        {
+            public Pose(double x, double y, double angle, double span, double across, IReadOnlyList<Pin> pins)
+            {
+                X = x;
+                Y = y;
+                Angle = angle;
+                Span = span;
+                Across = across;
+                Pins = pins;
+            }
+
+            public double X { get; }
+            public double Y { get; }
+            public double Angle { get; }
+            public double Span { get; }
+            public double Across { get; }
+            public IReadOnlyList<Pin> Pins { get; }
+        }
+
+        public static int PinCountForPackage(string key)
+        {
+            switch (key?.Trim().ToLowerInvariant())
+            {
+                case "sot233":
+                case "sot23-3":
+                case "sot-23-3":
+                    return 3;
+                case "sot235":
+                case "sot23-5":
+                case "sot-23-5":
+                    return 5;
+                default:
+                    return 0;
+            }
+        }
 
         public static double AngleDelta(double a, double b)
         {
@@ -79,7 +120,7 @@ namespace LagoVista.PickAndPlace.Models
     public sealed class AsymmetricPinTrack
     {
         private readonly HeldPartTrackGrace _grace = new HeldPartTrackGrace();
-        private readonly Queue<AsymmetricPinPattern.Pose> _samples = new();
+        private readonly Queue<AsymmetricPinPattern.Pose> _samples = new Queue<AsymmetricPinPattern.Pose>();
         private AsymmetricPinPattern.Pose _anchor;
         public int Count { get; private set; }
         public bool Held { get; private set; }
