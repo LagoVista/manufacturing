@@ -5,51 +5,51 @@ VisualStudioVersion = 18.10.12224.181
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{F1E1AD91-DBE5-4C4E-A084-0452E47CEAA4}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.GCode", "src\LagoVista.GCode\LagoVista.GCode.csproj", "{9553CCEC-517B-4A03-B9FA-3C29E0012462}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.GCode", "..\src\LagoVista.GCode\LagoVista.GCode.csproj", "{9553CCEC-517B-4A03-B9FA-3C29E0012462}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.PCB.Eagle", "src\LagoVista.PCB.Eagle\LagoVista.PCB.Eagle.csproj", "{C39FF22D-A642-48B2-8EAF-999C67B4174D}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.PCB.Eagle", "..\src\LagoVista.PCB.Eagle\LagoVista.PCB.Eagle.csproj", "{C39FF22D-A642-48B2-8EAF-999C67B4174D}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.PickAndPlace", "src\LagoVista.PickAndPlace\LagoVista.PickAndPlace.csproj", "{005D475C-E551-4666-93A1-CCF5C1BEF4CD}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.PickAndPlace", "..\src\LagoVista.PickAndPlace\LagoVista.PickAndPlace.csproj", "{005D475C-E551-4666-93A1-CCF5C1BEF4CD}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.PickAndPlace.App", "src\LagoVista.PickAndPlace.App\LagoVista.PickAndPlace.App.csproj", "{0B3A0017-1DED-4845-8A5A-ED37CCA273EF}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.PickAndPlace.App", "..\src\LagoVista.PickAndPlace.App\LagoVista.PickAndPlace.App.csproj", "{0B3A0017-1DED-4845-8A5A-ED37CCA273EF}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "FontAwesome.WPF", "src\FontAwesome.WPF\FontAwesome.WPF.csproj", "{B7AA00C3-2147-4447-899C-E62A36869628}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "FontAwesome.WPF", "..\src\FontAwesome.WPF\FontAwesome.WPF.csproj", "{B7AA00C3-2147-4447-899C-E62A36869628}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing", "src\LagoVista.Manufacturing\LagoVista.Manufacturing.csproj", "{70680E40-575D-48E5-B4EC-ACFAAB5FE221}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing", "..\src\LagoVista.Manufacturing\LagoVista.Manufacturing.csproj", "{70680E40-575D-48E5-B4EC-ACFAAB5FE221}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing.Models", "src\LagoVista.Manufacturing.Models\LagoVista.Manufacturing.Models.csproj", "{DD2859F9-F2FB-4276-A7E9-0B6DF0C52870}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing.Models", "..\src\LagoVista.Manufacturing.Models\LagoVista.Manufacturing.Models.csproj", "{DD2859F9-F2FB-4276-A7E9-0B6DF0C52870}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing.Repos", "src\LagoVista.Manufacturing.Repos\LagoVista.Manufacturing.Repos.csproj", "{D3ACB852-CE6D-40C2-8111-63B6B4BA2032}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing.Repos", "..\src\LagoVista.Manufacturing.Repos\LagoVista.Manufacturing.Repos.csproj", "{D3ACB852-CE6D-40C2-8111-63B6B4BA2032}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing.Rest", "src\LagoVista.Manufacturing.Rest\LagoVista.Manufacturing.Rest.csproj", "{C5EBC1BC-D858-483F-BD0C-758B652A341F}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Manufacturing.Rest", "..\src\LagoVista.Manufacturing.Rest\LagoVista.Manufacturing.Rest.csproj", "{C5EBC1BC-D858-483F-BD0C-758B652A341F}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{F812E9FC-77A8-4106-9B91-5A4666FAE5F1}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Pcb.Tests", "tests\LagoVista.Pcb.Tests\LagoVista.Pcb.Tests.csproj", "{E9319551-10BF-41BD-AC37-487F4112F63E}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "LagoVista.Pcb.Tests", "..\tests\LagoVista.Pcb.Tests\LagoVista.Pcb.Tests.csproj", "{E9319551-10BF-41BD-AC37-487F4112F63E}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Mobile", "Mobile", "{47B74895-F4DF-4EE5-91B4-710DB21E418D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mfg.ServicesTests", "tests\Mfg.ServicesTests\Mfg.ServicesTests.csproj", "{3595B087-5806-4706-9724-A144CF0AB796}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mfg.ServicesTests", "..\tests\Mfg.ServicesTests\Mfg.ServicesTests.csproj", "{3595B087-5806-4706-9724-A144CF0AB796}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "KiCadParser", "KiCadParser", "{9AE8147B-C2A5-468B-B695-75942BCC8771}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.MSDMarkwort.Kicad.Parser.Base", "src\MSDMarkwort.Kicad.Parser.Base\LagoVista.MSDMarkwort.Kicad.Parser.Base.csproj", "{0E8A5D71-F1AF-45E6-BDD6-AE73E3FA63A0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.MSDMarkwort.Kicad.Parser.Base", "..\src\MSDMarkwort.Kicad.Parser.Base\LagoVista.MSDMarkwort.Kicad.Parser.Base.csproj", "{0E8A5D71-F1AF-45E6-BDD6-AE73E3FA63A0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.MSDMarkwort.Kicad.Parser.Model", "src\MSDMarkwort.Kicad.Parser.Model\LagoVista.MSDMarkwort.Kicad.Parser.Model.csproj", "{4FB67624-C335-4E6F-9683-68E9BAF057E3}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.MSDMarkwort.Kicad.Parser.Model", "..\src\MSDMarkwort.Kicad.Parser.Model\LagoVista.MSDMarkwort.Kicad.Parser.Model.csproj", "{4FB67624-C335-4E6F-9683-68E9BAF057E3}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.MSDMarkwort.Kicad.Parser.PcbNew", "src\MSDMarkwort.Kicad.Parser.PcbNew\LagoVista.MSDMarkwort.Kicad.Parser.PcbNew.csproj", "{43C184BA-98D2-4675-B4B4-023E80A690A7}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.MSDMarkwort.Kicad.Parser.PcbNew", "..\src\MSDMarkwort.Kicad.Parser.PcbNew\LagoVista.MSDMarkwort.Kicad.Parser.PcbNew.csproj", "{43C184BA-98D2-4675-B4B4-023E80A690A7}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.PickAndPlace.GCodeTests", "tests\LagoVista.PickAndPlace.GCodeTests\LagoVista.PickAndPlace.GCodeTests.csproj", "{F987D140-52C5-4FA0-BFEC-260658866677}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.PickAndPlace.GCodeTests", "..\tests\LagoVista.PickAndPlace.GCodeTests\LagoVista.PickAndPlace.GCodeTests.csproj", "{F987D140-52C5-4FA0-BFEC-260658866677}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "App", "App", "{945FED0F-0134-4174-9225-94644AF29C6B}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Misc", "Misc", "{2519255F-A522-4A91-860A-333C8D1B11A5}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.PickAndPlace.VisionWorkbench", "src\LagoVista.PickAndPlace.VisionWorkbench\LagoVista.PickAndPlace.VisionWorkbench.csproj", "{97AD0A16-9796-53A2-D2EE-DED395ECEB68}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.PickAndPlace.VisionWorkbench", "..\src\LagoVista.PickAndPlace.VisionWorkbench\LagoVista.PickAndPlace.VisionWorkbench.csproj", "{97AD0A16-9796-53A2-D2EE-DED395ECEB68}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.Client.Core", "src\LagoVista.Client.Core\LagoVista.Client.Core.csproj", "{0FEAFDDA-9841-C34C-6082-C52D342B421D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.Client.Core", "..\src\LagoVista.Client.Core\LagoVista.Client.Core.csproj", "{0FEAFDDA-9841-C34C-6082-C52D342B421D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.XPlat.WPF", "src\LagoVista.Xplat.WPF\LagoVista.XPlat.WPF.csproj", "{2487433D-9759-8A6B-33DD-67ED0E6A8D01}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LagoVista.XPlat.WPF", "..\src\LagoVista.Xplat.WPF\LagoVista.XPlat.WPF.csproj", "{2487433D-9759-8A6B-33DD-67ED0E6A8D01}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
